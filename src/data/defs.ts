@@ -1,0 +1,110 @@
+import type { EnemyKind } from '../world/types';
+
+export type GunId = 'hornet' | 'kestrel' | 'breaker' | 'lance';
+export type AmmoKind = 'bullets' | 'shells' | 'cells' | 'none';
+
+export interface GunDef {
+  id: GunId;
+  name: string;
+  ammo: AmmoKind;
+  mag: number;
+  rate: number;
+  damage: number;
+  pellets: number;
+  spread: number;
+  reload: number;
+  pierce?: boolean;
+  auto: boolean;
+  kick: number;
+  sound: string;
+  reloadSound: string;
+  fireAnim: number;
+  tracer: [number, number, number];
+  maxAmmo: number;
+}
+
+export const GUNS: Record<GunId, GunDef> = {
+  hornet: {
+    id: 'hornet', name: 'HORNET', ammo: 'none', mag: 12, rate: 0.26, damage: 16, pellets: 1, spread: 0.008, reload: 1.05,
+    auto: true, kick: 0.6, sound: 'hornet', reloadSound: 'reload_mag', fireAnim: 0.3, tracer: [1.0, 0.78, 0.5], maxAmmo: 0,
+  },
+  kestrel: {
+    id: 'kestrel', name: 'KESTREL', ammo: 'bullets', mag: 40, rate: 0.078, damage: 9, pellets: 1, spread: 0.03, reload: 1.45,
+    auto: true, kick: 0.35, sound: 'kestrel', reloadSound: 'reload_big', fireAnim: 0.16, tracer: [1.0, 0.8, 0.52], maxAmmo: 320,
+  },
+  breaker: {
+    id: 'breaker', name: 'BREAKER', ammo: 'shells', mag: 6, rate: 0.82, damage: 10, pellets: 10, spread: 0.11, reload: 1.9,
+    auto: true, kick: 1.6, sound: 'breaker', reloadSound: 'reload_drum', fireAnim: 0.5, tracer: [1.0, 0.72, 0.45], maxAmmo: 60,
+  },
+  lance: {
+    id: 'lance', name: 'LANCE', ammo: 'cells', mag: 4, rate: 1.05, damage: 150, pellets: 1, spread: 0, reload: 1.7, pierce: true,
+    auto: true, kick: 2.0, sound: 'lance', reloadSound: 'reload_cell', fireAnim: 0.6, tracer: [0.6, 1.0, 0.98], maxAmmo: 40,
+  },
+};
+export const GUN_ORDER: GunId[] = ['hornet', 'kestrel', 'breaker', 'lance'];
+
+export interface FoeDef {
+  hp: number;
+  speed: number;
+  radius: number;
+  pain: number;
+  cooldown: [number, number];
+  range: [number, number];
+  cy: number;
+  half: number;
+  fly?: number;
+  deadY?: number;
+  sight: number;
+  alert: string;
+  die: string;
+  score: number;
+}
+
+export const DEBRIS: Record<EnemyKind, string[]> = {
+  warden: ['#e4e0d5', '#2b2c32', '#e4e0d5', '#f2c11b'],
+  skitter: ['#57623b', '#373e27', '#a3a7ae'],
+  kite: ['#ece8df', '#2c2d32', '#ec741c'],
+  ox: ['#dca424', '#1b1b1e', '#6e7179', '#dca424'],
+  doll: ['#4a4c54', '#e8dccb', '#8f7546'],
+  spindle: ['#ddd3c1', '#3d3f46', '#767981'],
+  matriarch: ['#eee6da', '#3b3c43', '#c99331', '#eee6da'],
+  sentry: ['#d4682a', '#e4e0d5', '#34363c'],
+  bulwark: ['#5f6879', '#818b9d', '#3d4350', '#ec741c'],
+  mortar: ['#a8946a', '#7b6b4c', '#4a5236'],
+  gnat: ['#f2c11b', '#19191d', '#c4c9d1'],
+  lancer: ['#4d3c5a', '#e4e0d5', '#6f5c7e', '#ec741c'],
+};
+
+export const FOES: Record<EnemyKind, FoeDef> = {
+  warden: { hp: 60, speed: 2.6, radius: 0.42, pain: 0.55, cooldown: [1.6, 2.8], range: [5, 13], cy: 1.15, half: 0.95, sight: 26, alert: 'warden_alert', die: 'robot_die', score: 100 },
+  skitter: { hp: 26, speed: 6.4, radius: 0.4, pain: 0.35, cooldown: [0.9, 1.4], range: [0, 3.4], cy: 0.42, half: 0.4, sight: 20, alert: 'skitter_chitter', die: 'robot_die', score: 60 },
+  kite: { hp: 38, speed: 3.6, radius: 0.4, pain: 0.6, cooldown: [1.4, 2.4], range: [6, 15], cy: 0, half: 0.45, fly: 2.3, sight: 28, alert: 'warden_alert', die: 'drone_die', score: 90 },
+  doll: { hp: 95, speed: 3.4, radius: 0.38, pain: 0.3, cooldown: [1.3, 2.0], range: [0, 2.3], cy: 1.0, half: 0.88, sight: 24, alert: 'doll_alert', die: 'robot_die', score: 160 },
+  spindle: { hp: 150, speed: 1.3, radius: 0.5, pain: 0.2, cooldown: [1.8, 2.9], range: [7, 16], cy: 0, half: 0.8, fly: 1.75, deadY: 0.92, sight: 28, alert: 'spindle_alert', die: 'drone_die', score: 220 },
+  ox: { hp: 420, speed: 1.9, radius: 0.85, pain: 0.12, cooldown: [2.4, 3.6], range: [6, 18], cy: 1.5, half: 1.45, sight: 30, alert: 'ox_step', die: 'boom', score: 400 },
+  matriarch: { hp: 3200, speed: 0, radius: 1.1, pain: 0, cooldown: [1.6, 2.6], range: [0, 60], cy: 2.8, half: 2.6, sight: 80, alert: 'boss_wail', die: 'boss_die', score: 5000 },
+  sentry: { hp: 140, speed: 0, radius: 0.55, pain: 0, cooldown: [2.0, 2.8], range: [0, 15], cy: 0.8, half: 0.6, sight: 24, alert: 'warden_alert', die: 'robot_die', score: 150 },
+  bulwark: { hp: 230, speed: 1.7, radius: 0.6, pain: 0.1, cooldown: [2.0, 2.8], range: [3, 9], cy: 1.1, half: 1.0, sight: 24, alert: 'warden_alert', die: 'robot_die', score: 260 },
+  mortar: { hp: 120, speed: 1.6, radius: 0.7, pain: 0.25, cooldown: [2.6, 3.4], range: [7, 18], cy: 0.7, half: 0.62, sight: 28, alert: 'ox_step', die: 'boom', score: 200 },
+  gnat: { hp: 9, speed: 5.2, radius: 0.24, pain: 0.8, cooldown: [1.2, 2.0], range: [2, 8], cy: 0, half: 0.2, fly: 1.5, deadY: 0.1, sight: 24, alert: 'skitter_chitter', die: 'drone_die', score: 25 },
+  lancer: { hp: 75, speed: 2.5, radius: 0.4, pain: 0.45, cooldown: [2.8, 3.8], range: [9, 22], cy: 1.25, half: 1.05, sight: 32, alert: 'warden_alert', die: 'robot_die', score: 180 },
+};
+
+export interface ImplantDef {
+  id: string;
+  name: string;
+  text: string;
+}
+
+export const IMPLANTS: ImplantDef[] = [
+  { id: 'reflex', name: 'REFLEX BOOSTER', text: 'Roll recharges 35% faster.' },
+  { id: 'frame', name: 'TITANIUM FRAME', text: '+25 maximum health, and heals 25.' },
+  { id: 'weave', name: 'WEAVE PLATING', text: 'Armor soaks 80% of damage instead of 60%. +30 armor.' },
+  { id: 'target', name: 'TARGETING SUITE', text: 'All guns deal 18% more damage.' },
+  { id: 'cycler', name: 'RAPID CYCLER', text: 'Guns fire 15% faster and reload 20% faster. ARC and FLARE recharge 15% faster.' },
+  { id: 'mags', name: 'EXTENDED MAGS', text: 'Magazines hold 40% more.' },
+  { id: 'nanite', name: 'NANITE MESH', text: 'Slowly repairs you back up to half health.' },
+  { id: 'leech', name: 'LEECH ROUTINE', text: 'Every kill restores 4 health.' },
+  { id: 'servo', name: 'KINETIC SERVOS', text: 'Move 12% faster. Rolls go farther.' },
+  { id: 'scav', name: 'SCAVENGER', text: 'Ammo and health pickups give 50% more.' },
+];

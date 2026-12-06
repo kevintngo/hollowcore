@@ -1,0 +1,121 @@
+{
+  "lines": {
+    "intro": {
+      "who": "OPERATOR",
+      "text": "Signal's clean, Rin. You're on B1. Doors seal when they spot you. Clear each lockdown, then find the lift down.",
+      "next": "intro_reply",
+      "once": "run"
+    },
+    "intro_reply": {
+      "who": "RIN",
+      "text": "Copy. Going in.",
+      "once": "run"
+    },
+    "foe_skitter": {
+      "who": "OPERATOR",
+      "text": "Skitters. Fast and fragile, and they come in packs. Keep moving."
+    },
+    "foe_warden": {
+      "who": "OPERATOR",
+      "text": "Wardens fire bolts in fans. Strafe through the gaps."
+    },
+    "foe_kite": {
+      "who": "OPERATOR",
+      "text": "Kites. They fly, and they fire quick needles. Don't stand still."
+    },
+    "foe_doll": {
+      "who": "OPERATOR",
+      "text": "Dolls blink. When one disappears, it's about to be right next to you."
+    },
+    "foe_ox": {
+      "who": "OPERATOR",
+      "text": "That's an Ox. Its shells burst into rings. Keep your distance and use cover."
+    },
+    "foe_spindle": {
+      "who": "OPERATOR",
+      "text": "Spindle. It spins out spirals. Find the gap, or roll straight through."
+    },
+    "foe_matriarch": {
+      "who": "OPERATOR",
+      "text": "Big signature. That's a Matriarch. Everything down here answers to it."
+    },
+    "foe_matriarch_final": {
+      "who": "OPERATOR",
+      "text": "This is the source. The real Matriarch. End it."
+    },
+    "foe_sentry": {
+      "who": "OPERATOR",
+      "text": "Sentry gun. It sweeps the room. Get behind something, or get around it."
+    },
+    "foe_bulwark": {
+      "who": "OPERATOR",
+      "text": "Bulwark. Its shield blocks anything from the front. Go around it, or wait for it to open up."
+    },
+    "foe_mortar": {
+      "who": "OPERATOR",
+      "text": "Mortar. Watch the floor for its marks, and don't be standing there."
+    },
+    "foe_gnat": {
+      "who": "OPERATOR",
+      "text": "Gnats. A swarm. Weak on their own, so thin them out fast."
+    },
+    "foe_lancer": {
+      "who": "OPERATOR",
+      "text": "Lancer. When you see the red line, move."
+    },
+    "dash": {
+      "who": "OPERATOR",
+      "text": "If you can't dodge it, roll through it. You're untouchable mid-roll."
+    },
+    "lift": {
+      "who": "OPERATOR",
+      "text": "Lift's online. Go down when you're ready."
+    },
+    "lowhp": {
+      "who": "OPERATOR",
+      "text": "Your vitals are dropping. Find a med kit.",
+      "once": "always",
+      "cooldown": 120
+    },
+    "zone_market": {
+      "who": "OPERATOR",
+      "text": "Drowned Market. Stalls everywhere. Use them for cover."
+    },
+    "zone_transit": {
+      "who": "OPERATOR",
+      "text": "Rivergate Station. Old commuter line, sealed since the flood."
+    },
+    "zone_servers": {
+      "who": "OPERATOR",
+      "text": "Server catacombs. Cold and loud. The racks will stop rounds."
+    },
+    "zone_hydro": {
+      "who": "OPERATOR",
+      "text": "Hydroponic vault. Wet floors, short sightlines."
+    },
+    "zone_labs": {
+      "who": "OPERATOR",
+      "text": "Research Ward B. The quarantine seals are open. Careful."
+    },
+    "zone_core": {
+      "who": "OPERATOR",
+      "text": "That's the core. Last stretch, Rin."
+    },
+    "win": {
+      "who": "OPERATOR",
+      "text": "Core's gone quiet. That's it, Rin. Come on home.",
+      "next": "win_reply",
+      "once": "always"
+    },
+    "win_reply": {
+      "who": "RIN",
+      "text": "On my way up.",
+      "once": "always"
+    },
+    "dead": {
+      "who": "OPERATOR",
+      "text": "Rin? Rin, respond.",
+      "once": "always"
+    }
+  }
+}

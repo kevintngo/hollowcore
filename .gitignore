@@ -1,0 +1,9 @@
+node_modules/
+dist/
+art-src/
+concept/
+tools/
+trailer/*
+!trailer/hollowcore_gameplay.mp4
+*.log
+.DS_Store

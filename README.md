@@ -1,0 +1,32 @@
+# Hollowcore
+
+A bullet-hell dungeon shooter for the browser, seen from above and drawn like a 1990s anime science-fiction film. Rin goes nine floors down under a drowned city to shut off its core, with an operator on the radio. Every floor is generated fresh, across six zones: Drowned Market, Rivergate Station, the server catacombs, the hydroponic vault, Research Ward B and the core.
+
+**Play:** https://kevintngo.github.io/hollowcore/
+
+## Controls
+
+- **Keyboard and mouse**: WASD moves Rin along the screen; she aims where the cursor points; click fires; Shift, Space or the right button rolls; R reloads; 1–4 or the wheel swaps guns; Esc pauses. Q casts ARC, E (or the middle button) throws a FLARE, F lets OVERDRIVE go.
+- **Touch** (hold the phone sideways): the left thumb moves, and a second stick on the right aims and fires while it is dragged. ROLL dodges; ARC, FLARE and OD cast. Tap the gun panel to reload, or one of its numbers to swap guns.
+- **Gamepad**: the left stick moves, the right stick aims, RT fires, A or LT rolls, LB casts ARC, RB throws a FLARE, B lets OVERDRIVE go, X reloads, Y swaps guns, Start pauses.
+
+Rolling makes you untouchable for a moment, so when you can't get out of the way of a pattern, roll through it. Pillars stop bullets from both sides; crates and racks do too, until they break.
+
+- **ARC** (4.5 s to recharge): lightning from Rin's gun to the foe she aims at and on to four more near it, stunning each.
+- **FLARE** (7 s): lobbed where she aims; it bursts in fire and leaves the floor burning.
+- **OVERDRIVE**: kills fill the gauge, chains of kills faster. Let it go and it wipes every round in flight and calls lightning down on every foe in sight.
+- **Kills chain**: a kill within a few seconds of the last adds to the chain and the score. Heavy foes go up when they die and can take their neighbours with them; red fuel drums go up when broken.
+- **Power-ups**: champions, elites and the odd foe drop a gem for twelve seconds of RAPID FIRE, SPREAD SHOT, VOLT ROUNDS (rounds arc to the next foe) or BLAZE ROUNDS (rounds burst in flame).
+- **Rooms differ**: a lockdown may come as a SWARM, a BLITZ against the clock (beat it for a bonus), a STORM CELL calling lightning down on everyone, or a CHAMPION, one foe three times as tough. The Matriarch has a storm, a quake that breaks the floor and a pyre of fire lines on top of her rings and beams.
+- **Guns come early**: the kestrel waits by the first lift, the breaker in the first fight, the lance on floor 2.
+
+## Run it locally
+
+```bash
+npm install
+npm run dev
+```
+
+Then open the address Vite prints. `npm run build` writes a static site to `dist/` that any web host can serve.
+
+Built with three.js (WebGL2), TypeScript and Vite.
