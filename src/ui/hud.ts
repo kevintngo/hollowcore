@@ -3,6 +3,7 @@ import { FLOORS } from '../data/themes';
 import { ARC_CD, FLARE_CD, PICK_TEXT, type Game, type GameEvent } from '../game/game';
 import type { Faces } from '../render/assets';
 import { C, CELL } from '../world/types';
+import { abilityIcon } from './art';
 
 const h = (html: string) => {
   const t = document.createElement('template');
@@ -14,10 +15,12 @@ const SHORT: Record<string, string> = { hornet: 'HRN', kestrel: 'KST', breaker: 
 const BOOST_CSS: Record<string, string> = { pRapid: '#ffc14d', pSpread: '#7dff9a', pVolt: '#7fd8ff', pBlaze: '#ff6a3d' };
 
 type Banner = Extract<GameEvent, { type: 'banner' }>;
+type Slot = { root: HTMLElement; key: HTMLElement; cdn: HTMLElement; k: number };
 
 export class Hud {
   readonly root: HTMLElement;
   private el: Record<string, HTMLElement> = {};
+  private slots: Slot[] = [];
   private face: CanvasRenderingContext2D;
   private faceAnim = 'idle';
   private faceT = 0;
@@ -52,10 +55,10 @@ export class Hud {
             <div class="bar-row arr"><span class="tag">AR</span><div class="bar armor"><i></i></div><span class="num arn">0</span></div>
             <div class="dashline"><span></span><span></span><span></span><span></span><span></span><span></span></div>
           </div>
-          <div class="panel skills">
-            <div class="skill arc"><span class="key">Q</span><span class="nm">ARC</span><div class="cd"><i></i></div></div>
-            <div class="skill flare"><span class="key">E</span><span class="nm">FLARE</span><div class="cd"><i></i></div></div>
-            <div class="skill od"><span class="key">F</span><span class="nm">OVERDRIVE</span><div class="cd"><i></i></div></div>
+          <div class="skills">
+            <div class="skill arc"><div class="ico">${abilityIcon('arc')}<b class="cdn"></b><span class="key">Q</span></div><span class="nm">ARC</span></div>
+            <div class="skill flare"><div class="ico">${abilityIcon('flare')}<b class="cdn"></b><span class="key">E</span></div><span class="nm">FLARE</span></div>
+            <div class="skill od"><div class="ico">${abilityIcon('od')}<b class="cdn"></b><span class="key">F</span></div><span class="nm">OVERDRIVE</span></div>
           </div>
         </div>
         <div class="chainbox"><span class="num cn">×2</span><span class="tag">CHAIN</span><div class="ct"><i></i></div></div>
@@ -116,10 +119,11 @@ export class Hud {
       boost: q('.arms .boost'),
       boostName: q('.arms .boost .bn'),
       boostBar: q('.arms .boost .bt i'),
-      skArc: q('.skill.arc'),
-      skFlare: q('.skill.flare'),
-      skOd: q('.skill.od'),
     };
+    this.slots = ['arc', 'flare', 'od'].map((s) => {
+      const root = q(`.skill.${s}`);
+      return { root, key: root.querySelector('.key') as HTMLElement, cdn: root.querySelector('.cdn') as HTMLElement, k: -1 };
+    });
     this.face = (q('.portrait canvas') as HTMLCanvasElement).getContext('2d')!;
     this.radar = (q('.radar canvas') as HTMLCanvasElement).getContext('2d')!;
     GUN_ORDER.forEach((g, i) => {
@@ -237,14 +241,18 @@ export class Hud {
     el.vitals.classList.toggle('low', hpk < 0.3);
     el.dash.classList.toggle('ready', p.dashCd <= 0);
     const keys = this.device === 'pad' ? ['LB', 'RB', 'B'] : ['Q', 'E', 'F'];
-    const skill = (e: HTMLElement, key: string, k: number) => {
-      (e.firstElementChild as HTMLElement).textContent = key;
-      (e.querySelector('.cd i') as HTMLElement).style.width = `${Math.max(0, Math.min(1, k)) * 100}%`;
-      e.classList.toggle('ready', k >= 1);
-    };
-    skill(el.skArc, keys[0], 1 - Math.max(0, g.arcCd) / ARC_CD);
-    skill(el.skFlare, keys[1], 1 - Math.max(0, g.flareCd) / FLARE_CD);
-    skill(el.skOd, keys[2], g.od);
+    const cds = [Math.max(0, g.arcCd), Math.max(0, g.flareCd), 0];
+    const ks = [1 - cds[0] / ARC_CD, 1 - cds[1] / FLARE_CD, g.od];
+    this.slots.forEach((s, i) => {
+      if (s.key.textContent !== keys[i]) s.key.textContent = keys[i];
+      const t = cds[i] > 0 ? String(Math.ceil(cds[i])) : '';
+      if (s.cdn.textContent !== t) s.cdn.textContent = t;
+      const k = ks[i] >= 1 ? 1 : Math.floor(Math.max(0, ks[i]) * 400) / 400;
+      if (k === s.k) return;
+      s.k = k;
+      s.root.style.setProperty('--k', String(k));
+      s.root.classList.toggle('ready', k >= 1);
+    });
     el.score.textContent = String(g.score).padStart(6, '0');
     const chainOn = g.chain >= 2 && g.chainT > 0;
     el.chain.classList.toggle('on', chainOn);

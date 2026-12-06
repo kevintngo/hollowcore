@@ -1,5 +1,6 @@
 import { GUN_ORDER, type GunId } from '../data/defs';
 import type { Aim, GameInput } from '../game/game';
+import { abilityIcon, type Ability } from '../ui/art';
 
 export interface Settings {
   sens: number;
@@ -60,7 +61,7 @@ export class Input {
   private stickBase: HTMLDivElement;
   private stickKnob: HTMLDivElement;
   private fireBtn: HTMLDivElement;
-  private dashBtn: HTMLDivElement;
+  readonly dashBtn: HTMLDivElement;
   readonly spellBtns: Record<'Arc' | 'Flare' | 'Over', HTMLDivElement>;
   topdown = false;
   private cursor = { x: 0, y: 0, seen: false };
@@ -136,14 +137,16 @@ export class Input {
     fire.innerHTML = '<span>FIRE</span>';
     const dash = document.createElement('div');
     dash.className = 'tbtn tdash';
-    dash.innerHTML = '<span>ROLL</span>';
-    const spell = (cls: string, label: string) => {
+    dash.setAttribute('aria-label', 'ROLL');
+    dash.innerHTML = abilityIcon('roll');
+    const spell = (cls: string, label: string, art: Ability) => {
       const b = document.createElement('div');
       b.className = 'tbtn tspell ' + cls;
-      b.innerHTML = `<i></i><span>${label}</span>`;
+      b.setAttribute('aria-label', label);
+      b.innerHTML = abilityIcon(art);
       return b;
     };
-    this.spellBtns = { Arc: spell('tarc', 'ARC'), Flare: spell('tflare', 'FLARE'), Over: spell('tover', 'OD') };
+    this.spellBtns = { Arc: spell('tarc', 'ARC', 'arc'), Flare: spell('tflare', 'FLARE', 'flare'), Over: spell('tover', 'OVERDRIVE', 'od') };
     const aimBase = document.createElement('div');
     aimBase.className = 'stick-base aim';
     const aimKnob = document.createElement('div');

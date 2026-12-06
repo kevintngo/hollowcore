@@ -501,6 +501,7 @@ function tick(dt: number, raw: number) {
   sb.Arc.style.setProperty('--k', String(1 - Math.max(0, g.arcCd) / ARC_CD));
   sb.Flare.style.setProperty('--k', String(1 - Math.max(0, g.flareCd) / FLARE_CD));
   sb.Over.style.setProperty('--k', String(g.od));
+  input.dashBtn.classList.toggle('wait', p.dashCd > 0);
   if (topDown && hud) {
     const c = (input.device === 'mouse' && input.cursorAt()) || topDown.screenOf(topDown.aimX, TD_GUN_Y, topDown.aimZ);
     hud.reticle(c, g.mode === 'play' && p.alive);

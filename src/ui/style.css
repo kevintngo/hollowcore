@@ -179,67 +179,120 @@ body {
   background: var(--g2);
 }
 .skills {
+  position: absolute;
+  left: calc(var(--u) * 6.4 + 10px);
+  bottom: calc(100% + 8px);
   display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 5px;
-  padding: 8px 14px 8px 10px;
-  min-width: calc(var(--u) * 10.5);
+  align-items: flex-end;
+  gap: calc(var(--u) * 0.6);
 }
 .skill {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  column-gap: 8px;
-  row-gap: 2px;
+  display: flex;
+  flex-direction: column;
   align-items: center;
+  gap: 4px;
+}
+.skill .ico {
+  position: relative;
+  width: calc(var(--u) * 4.6);
+  height: calc(var(--u) * 4.6);
+  border: 1px solid var(--gline);
+  background: #030b0b;
+  clip-path: polygon(0 0, calc(100% - 9px) 0, 100% 9px, 100% 100%, 9px 100%, 0 calc(100% - 9px));
+}
+.skill img,
+.tbtn img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+  filter: grayscale(0.75) brightness(0.42);
+}
+.skill img.lit,
+.tbtn img.lit {
+  filter: none;
+  -webkit-mask-image: conic-gradient(#000 calc(var(--k, 1) * 1turn), transparent 0);
+  mask-image: conic-gradient(#000 calc(var(--k, 1) * 1turn), transparent 0);
+}
+.skill.od img.lit,
+.tover img.lit {
+  -webkit-mask-image: linear-gradient(to top, #000 calc(var(--k, 0) * 100%), transparent 0);
+  mask-image: linear-gradient(to top, #000 calc(var(--k, 0) * 100%), transparent 0);
+}
+.skill .cdn {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--mono);
+  font-weight: 400;
+  font-size: calc(var(--u) * 1.5);
+  color: var(--paper);
+  text-shadow:
+    0 0 3px #000,
+    0 1px 2px #000;
 }
 .skill .key {
-  grid-row: span 2;
+  position: absolute;
+  left: 0;
+  top: 0;
+  min-width: 1.7em;
+  padding: 0 0.35em;
   font-family: var(--mono);
-  font-size: calc(var(--u) * 0.7);
+  font-size: calc(var(--u) * 0.68);
   line-height: 1.5;
-  min-width: 2.3em;
   text-align: center;
   color: var(--gdim);
-  border: 1px solid var(--gline);
-  clip-path: polygon(0 0, calc(100% - 4px) 0, 100% 4px, 100% 100%, 0 100%);
+  background: rgba(2, 8, 9, 0.8);
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 4px), calc(100% - 4px) 100%, 0 100%);
 }
 .skill .nm {
   font-weight: 600;
-  font-size: calc(var(--u) * 0.64);
-  letter-spacing: 0.2em;
+  font-size: calc(var(--u) * 0.62);
+  letter-spacing: 0.16em;
+  padding-left: 0.16em;
   color: var(--gdim);
 }
-.skill .cd {
-  height: 2px;
-  background: rgba(134, 255, 190, 0.1);
-}
-.skill .cd i {
-  display: block;
-  height: 100%;
-  background: var(--g2);
+.skill.ready .ico {
+  border-color: var(--g);
 }
 .skill.ready .key {
   color: var(--g);
-  border-color: var(--g);
 }
 .skill.ready .nm {
   color: var(--paper);
 }
-.skill.od .cd i {
-  background: var(--amber);
+.skill.ready img.lit {
+  animation: skready 0.45s ease-out;
 }
-.skill.od.ready .key {
-  color: var(--amber);
+@keyframes skready {
+  from {
+    filter: brightness(1.9);
+  }
+  to {
+    filter: brightness(1);
+  }
+}
+.skill.od.ready .ico {
   border-color: var(--amber);
-  animation: odready 1.2s ease-in-out infinite;
 }
+.skill.od.ready .key,
 .skill.od.ready .nm {
   color: var(--amber);
 }
+.skill.od.ready .ico::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 2px solid var(--amber);
+  animation: odready 1.2s ease-in-out infinite;
+}
 @keyframes odready {
   50% {
-    opacity: 0.45;
+    opacity: 0.3;
   }
 }
 body.touch .skills {
@@ -893,9 +946,14 @@ body.touch .lockinfo {
   bottom: calc(26px + var(--sb));
   width: 72px;
   height: 72px;
+  overflow: hidden;
 }
-.tdash.down {
-  background: rgba(79, 227, 201, 0.3);
+.tdash.wait img.lit {
+  opacity: 0;
+}
+.tdash.down img.lit,
+.tspell.down img.lit {
+  filter: brightness(1.35);
 }
 .tspell {
   width: 58px;
@@ -903,24 +961,8 @@ body.touch .lockinfo {
   overflow: hidden;
   border-color: var(--g);
 }
-.tspell i {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: calc(var(--k, 1) * 100%);
-  background: rgba(134, 255, 190, 0.14);
-}
-.tspell span {
-  position: relative;
-  font-size: 10px;
-}
 .tspell.wait {
   border-color: var(--gline);
-  color: var(--gdim);
-}
-.tspell.down {
-  background: rgba(134, 255, 190, 0.3);
 }
 .tarc {
   right: calc(160px + var(--sr));
@@ -934,14 +976,9 @@ body.touch .lockinfo {
   right: calc(30px + var(--sr));
   bottom: calc(184px + var(--sb));
   border-color: var(--gline);
-  color: var(--gdim);
-}
-.tover i {
-  background: rgba(255, 181, 77, 0.16);
 }
 .tover.full {
   border-color: var(--amber);
-  color: var(--amber);
 }
 
 .screen {
