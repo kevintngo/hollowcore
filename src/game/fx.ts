@@ -43,6 +43,8 @@ interface Bolt {
   px: number;
   hold: number;
   flk: number;
+  /** drawn fat: a soft wide glow, a bright band and a white-hot core, rather than a hard wire */
+  glow: boolean;
 }
 
 interface Crawl {
@@ -492,9 +494,9 @@ export class Fx {
     }
   }
 
-  bolt(ax: number, ay: number, az: number, bx: number, by: number, bz: number, o: Partial<Pick<Bolt, 'life' | 'every' | 'jag' | 'forkN' | 'r' | 'g' | 'b' | 'px' | 'hold' | 'flk'>> = {}) {
+  bolt(ax: number, ay: number, az: number, bx: number, by: number, bz: number, o: Partial<Pick<Bolt, 'life' | 'every' | 'jag' | 'forkN' | 'r' | 'g' | 'b' | 'px' | 'hold' | 'flk' | 'glow'>> = {}) {
     if (this.bolts.length > 96) this.bolts.shift();
-    const b: Bolt = { ax, ay, az, bx, by, bz, path: [], forks: [], t: 0, life: 0.25, every: 0.045, next: 0, jag: 0.12, forkN: 2, r: 0.45, g: 0.7, b: 1.6, px: 1.5, hold: 0, flk: 0.25, ...o };
+    const b: Bolt = { ax, ay, az, bx, by, bz, path: [], forks: [], t: 0, life: 0.25, every: 0.045, next: 0, jag: 0.12, forkN: 2, r: 0.45, g: 0.7, b: 1.6, px: 1.5, hold: 0, flk: 0.25, glow: false, ...o };
     b.next = b.every;
     this.form(b);
     this.bolts.push(b);
@@ -534,13 +536,13 @@ export class Fx {
   }
 
   arc(ax: number, ay: number, az: number, bx: number, by: number, bz: number, life = 0.24) {
-    this.bolt(ax, ay, az, bx, by, bz, { life, every: 0.035, jag: 0.16, forkN: 1, px: 1.6, r: 0.35, g: 0.95, b: 1.5 });
+    this.bolt(ax, ay, az, bx, by, bz, { life, every: 0.035, jag: 0.16, forkN: 1, px: 3.8, r: 0.35, g: 0.95, b: 1.5, glow: true });
     this.flash(bx, by, bz, 0.3, 0.75, 1.0, 3, 0.15);
   }
 
   chain(ax: number, ay: number, az: number, bx: number, by: number, bz: number) {
-    this.bolt(ax, ay, az, bx, by, bz, { life: 0.75, hold: 0.55, every: 0.05, jag: 0.12, forkN: 1, px: 2.2, r: 0.5, g: 0.9, b: 1.8, flk: 0.55 });
-    this.bolt(ax, ay, az, bx, by, bz, { life: 0.5, hold: 0.35, every: 0.04, jag: 0.17, forkN: 0, px: 0.9, r: 0.4, g: 0.8, b: 1.6, flk: 0.35 });
+    this.bolt(ax, ay, az, bx, by, bz, { life: 0.75, hold: 0.55, every: 0.05, jag: 0.12, forkN: 2, px: 6.5, r: 0.4, g: 0.85, b: 1.9, flk: 0.55, glow: true });
+    this.bolt(ax, ay, az, bx, by, bz, { life: 0.5, hold: 0.35, every: 0.04, jag: 0.17, forkN: 0, px: 3.0, r: 0.4, g: 0.8, b: 1.6, flk: 0.35, glow: true });
     this.flash(bx, by, bz, 0.45, 0.8, 1.5, 4, 0.45);
     this.sparks(bx, by, bz, 0, 1, 0, 10, 6);
   }
@@ -1129,12 +1131,25 @@ export class Fx {
         r.lines.add(cam, pts[i], pts[i + 1], pts[i + 2], pts[i + 3], pts[i + 4], pts[i + 5], px, cr, cg, cb, a);
       }
     };
+    const fat = (pts: number[], px: number, k: number, cr: number, cg: number, cb: number) => {
+      const strip = (w: number, r0: number, g0: number, b0: number, a: number, soft: number) => {
+        for (let i = 0; i + 5 < pts.length; i += 3) r.lines.add(cam, pts[i], pts[i + 1], pts[i + 2], pts[i + 3], pts[i + 4], pts[i + 5], w, r0, g0, b0, a, a, w, soft);
+      };
+      strip(px * 8, cr * 0.8, cg * 0.8, cb * 0.8, 0.3 * k, 1);
+      strip(px * 2.6, cr * 1.4, cg * 1.3, cb * 1.15, 0.75 * k, 1);
+      strip(px, 1.7, 1.8, 2.0, k, 0.35);
+    };
     for (const b of this.bolts) {
       const p = b.t / b.life;
       const q = b.hold ? Math.max(0, (p - b.hold) / (1 - b.hold)) : p;
       const flick = p < 0.12 ? 1 : Math.sin(b.t * 70 + b.ax) > -0.3 ? 1 - q * 0.6 : b.flk;
       const k = flick * (1 - q * q);
       if (k <= 0.02) continue;
+      if (b.glow) {
+        fat(b.path, b.px, k, b.r, b.g, b.b);
+        for (const f of b.forks) fat(f, b.px * 0.55, k * 0.8, b.r, b.g, b.b);
+        continue;
+      }
       seg(b.path, b.px, 1.5, 1.6, 1.8, k, b.r, b.g, b.b, 0.28 * k);
       for (const f of b.forks) seg(f, b.px * 0.65, 1.3, 1.45, 1.7, k * 0.85, b.r, b.g, b.b, 0.2 * k);
     }

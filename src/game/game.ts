@@ -114,8 +114,10 @@ const DEATH: Record<EnemyKind, [number, number, number]> = {
 export type RoomEvent = '' | 'storm' | 'swarm' | 'champion' | 'blitz';
 const EVENT_SUB: Record<RoomEvent, string> = { '': '', storm: 'STORM CELL', swarm: 'SWARM', champion: 'CHAMPION', blitz: 'BLITZ' };
 
-export const ARC_CD = 4.5;
-export const FLARE_CD = 7;
+export const ARC_CD = 6;
+export const FLARE_CD = 9;
+/** how many foes one overdrive can chain through */
+export const OD_MAX = 8;
 
 export interface BlastOpts {
   r: number;
@@ -1017,7 +1019,7 @@ export class Game implements FoeWorld {
     this.stats.score = this.score;
     if (this.chain >= 2) this.events.push({ type: 'chain', n: this.chain });
     if (this.od < 1) {
-      this.od = Math.min(1, this.od + (big ? 0.1 : 0.045) * (1 + Math.min(10, this.chain) * 0.06));
+      this.od = Math.min(1, this.od + (big ? 0.065 : 0.028) * (1 + Math.min(10, this.chain) * 0.05));
       if (this.od >= 1) this.near('od_ready', 0.9);
     }
     if (f.champion || f.elite || (f.kind !== 'matriarch' && Math.random() < 0.035)) this.dropBoost(f.x, f.z);
@@ -1153,11 +1155,11 @@ export class Game implements FoeWorld {
     let cx = mu.x;
     let cy = mu.y;
     let cz = mu.z;
-    let dmg = 60 * dmgK;
+    let dmg = 42 * dmgK;
     const hit = new Set<Foe>();
     const fx = -Math.sin(p.yaw);
     const fz = -Math.cos(p.yaw);
-    for (let k = 0; k < 5; k++) {
+    for (let k = 0; k < 4; k++) {
       let best: Foe | null = null;
       let bs = Infinity;
       for (const f of this.foes) {
@@ -1186,13 +1188,13 @@ export class Game implements FoeWorld {
       const l = Math.hypot(best.x - cx, best.z - cz) || 1;
       if (best.damage(this, dmg, (best.x - cx) / l, (best.z - cz) / l)) this.onKill(best, true);
       else {
-        best.stun(1.3);
-        this.fx.crawl(best.x, Math.max(0, best.cy - best.def.half), best.z, best.radius * 1.1, best.def.half * 2, 1.3, best);
+        best.stun(0.8);
+        this.fx.crawl(best.x, Math.max(0, best.cy - best.def.half), best.z, best.radius * 1.1, best.def.half * 2, 0.8, best);
       }
       cx = best.x;
       cy = ty;
       cz = best.z;
-      dmg *= 0.8;
+      dmg *= 0.75;
     }
     const drums = this.breakage.drumsNear(cx, cz, 5);
     if (drums.length) {
@@ -1255,7 +1257,8 @@ export class Game implements FoeWorld {
     let cx = p.x;
     let cz = p.z;
     let t = 0.04;
-    while (left.length) {
+    let hits = 0;
+    while (left.length && hits < OD_MAX) {
       let bi = -1;
       let bd = Infinity;
       for (let i = 0; i < left.length; i++) {
@@ -1274,7 +1277,8 @@ export class Game implements FoeWorld {
       }
       const f = left.splice(bi, 1)[0];
       const src = from;
-      this.later(t, () => this.zap(src, f));
+      const k = Math.pow(0.88, hits++);
+      this.later(t, () => this.zap(src, f, k));
       from = f;
       cx = f.x;
       cz = f.z;
@@ -1282,15 +1286,15 @@ export class Game implements FoeWorld {
     }
   }
 
-  private zap(src: Foe | null, f: Foe) {
+  private zap(src: Foe | null, f: Foe, k: number) {
     const a = src ? { x: src.x, y: src.cy, z: src.z } : this.muzzlePoint();
     this.fx.chain(a.x, a.y, a.z, f.x, f.cy, f.z);
     this.sfxGap('arc', f.x, f.z, 0.4, 0.12);
     if (!f.alive) return;
     const l = Math.hypot(f.x - a.x, f.z - a.z) || 1;
-    if (f.damage(this, f.kind === 'matriarch' ? 260 : 170, (f.x - a.x) / l, (f.z - a.z) / l)) this.onKill(f, true);
+    if (f.damage(this, (f.kind === 'matriarch' ? 150 : 95) * k, (f.x - a.x) / l, (f.z - a.z) / l)) this.onKill(f, true);
     else {
-      f.stun(0.9);
+      f.stun(0.6);
       this.fx.crawl(f.x, Math.max(0, f.cy - f.def.half), f.z, f.radius * 1.1, f.def.half * 2, 0.9, f);
     }
   }
@@ -1396,7 +1400,7 @@ export class Game implements FoeWorld {
       this.fx.puff(FIRE, f.x, f.y, f.z, { size: 0.13, grow: 0.3, life: 0.18, heat: 0.95, drag: 3 });
       if (boom) {
         this.flares.splice(i, 1);
-        this.blast(f.x, 0.35, f.z, { r: 2.1, dmg: 120 * dmgK, burn: 4, burnFoes: true, props: 220, shake: 0.012, sound: 'explode_big' });
+        this.blast(f.x, 0.35, f.z, { r: 2.1, dmg: 80 * dmgK, burn: 3, burnFoes: true, props: 220, shake: 0.012, sound: 'explode_big' });
       }
     }
     for (const f of this.fx.fires) {
@@ -1406,7 +1410,7 @@ export class Game implements FoeWorld {
       if (f.foes) {
         for (const o of this.foes) {
           if (!o.alive || o.hidden || o.def.fly) continue;
-          if (Math.hypot(o.x - f.x, o.z - f.z) < f.r + o.radius * 0.5 && o.damage(this, 9, 0, 0)) this.onKill(o, true);
+          if (Math.hypot(o.x - f.x, o.z - f.z) < f.r + o.radius * 0.5 && o.damage(this, 6, 0, 0)) this.onKill(o, true);
         }
       } else if (Math.hypot(p.x - f.x, p.z - f.z) < f.r * 0.9) this.hurtPlayer(5, f.x, f.z);
     }

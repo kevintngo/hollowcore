@@ -532,17 +532,22 @@ void main() {
 
 export const LINE_VERT = `
 attribute vec4 lCol;
+attribute vec2 lSoft;
 varying vec4 vCol;
+varying vec2 vSoft;
 void main() {
   vCol = lCol;
+  vSoft = lSoft;
   gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0);
 }
 `;
 export const LINE_FRAG = `
 precision highp float;
 varying vec4 vCol;
+varying vec2 vSoft;
 void main() {
-  gl_FragColor = vCol;
+  float e = 1.0 - abs(vSoft.x);
+  gl_FragColor = vec4(vCol.rgb, vCol.a * mix(1.0, e * e, vSoft.y));
 }
 `;
 

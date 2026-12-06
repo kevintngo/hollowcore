@@ -1,12 +1,14 @@
 import * as THREE from 'three';
 import { LINE_FRAG, LINE_VERT } from './shaders';
 
-const MAX = 2048;
+const MAX = 8192;
 
 export class Lines {
   readonly mesh: THREE.Mesh;
   private pos = new Float32Array(MAX * 4 * 3);
   private col = new Float32Array(MAX * 4 * 4);
+  /** per vertex: where it sits across the strip (-1..1), and how soft the strip's edges are (0 hard, 1 a glow) */
+  private soft = new Float32Array(MAX * 4 * 2);
   private n = 0;
   private geo: THREE.BufferGeometry;
   pxScale = 0.001;
@@ -19,6 +21,9 @@ export class Lines {
     ca.setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute('position', pa);
     geo.setAttribute('lCol', ca);
+    const sa = new THREE.BufferAttribute(this.soft, 2);
+    sa.setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('lSoft', sa);
     const idx: number[] = [];
     for (let i = 0; i < MAX; i++) idx.push(i * 4, i * 4 + 1, i * 4 + 2, i * 4, i * 4 + 2, i * 4 + 3);
     geo.setIndex(idx);
@@ -47,7 +52,7 @@ export class Lines {
   private tmpS = new THREE.Vector3();
   private tmpN = new THREE.Vector3();
 
-  add(cam: THREE.Vector3, ax: number, ay: number, az: number, bx: number, by: number, bz: number, px: number, r: number, g: number, b: number, a: number, a2 = a, px2 = px) {
+  add(cam: THREE.Vector3, ax: number, ay: number, az: number, bx: number, by: number, bz: number, px: number, r: number, g: number, b: number, a: number, a2 = a, px2 = px, soft = 0) {
     if (this.n >= MAX) return;
     const A = this.tmpA.set(ax, ay, az);
     const B = this.tmpB.set(bx, by, bz);
@@ -80,6 +85,13 @@ export class Lines {
       c[co + k * 4 + 2] = b;
       c[co + k * 4 + 3] = k < 2 ? a : a2;
     }
+    const s = this.soft;
+    const so = i * 8;
+    s[so] = -1;
+    s[so + 2] = 1;
+    s[so + 4] = 1;
+    s[so + 6] = -1;
+    s[so + 1] = s[so + 3] = s[so + 5] = s[so + 7] = soft;
   }
 
   end() {
@@ -93,6 +105,10 @@ export class Lines {
     ca.clearUpdateRanges();
     ca.addUpdateRange(0, this.n * 16);
     ca.needsUpdate = true;
+    const sa = g.getAttribute('lSoft') as THREE.BufferAttribute;
+    sa.clearUpdateRanges();
+    sa.addUpdateRange(0, this.n * 8);
+    sa.needsUpdate = true;
     this.mesh.visible = this.n > 0;
   }
 }
