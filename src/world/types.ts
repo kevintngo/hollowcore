@@ -11,6 +11,19 @@ export const enum C {
 
 export type RoomKind = 'start' | 'combat' | 'hall' | 'loot' | 'exit' | 'boss' | 'corridor';
 
+/**
+ * What a fighting room asks of the player, beyond clearing it:
+ * holdout: stand by the uplink until it finishes, while they keep coming;
+ * generator: the same, and it powers the lift;
+ * vault: an optional, harder fight off the main path with an implant inside;
+ * gauntlet: a long room lined with sentry guns;
+ * courier: one of them carries the lift keycard, and runs.
+ */
+export type RoomRole = 'holdout' | 'generator' | 'vault' | 'gauntlet' | 'courier';
+
+/** What unlocks the lift on a floor, besides clearing the room it is in. */
+export type FloorObjective = 'lift' | 'generators' | 'keycard' | 'boss';
+
 export type EnemyKind = 'warden' | 'skitter' | 'kite' | 'ox' | 'doll' | 'spindle' | 'matriarch' | 'sentry' | 'bulwark' | 'mortar' | 'gnat' | 'lancer' | 'tick' | 'ram' | 'auger' | 'brood';
 
 export interface Spawn {
@@ -18,6 +31,8 @@ export interface Spawn {
   x: number;
   z: number;
   elite?: boolean;
+  /** carries the lift keycard, and runs rather than fights */
+  courier?: boolean;
 }
 
 export interface Room {
@@ -36,6 +51,26 @@ export interface Room {
   cells: number[];
   cx: number;
   cz: number;
+  role?: RoomRole;
+  /** where the uplink or generator stands, for the rooms that have one */
+  hold?: { x: number; z: number };
+}
+
+/** A lane a train runs down: `fixed` is the lane's centre across it, `a0`..`a1` its ends along it. */
+export interface Track {
+  room: number;
+  axis: 'x' | 'z';
+  fixed: number;
+  a0: number;
+  a1: number;
+}
+
+/** A floor vent that erupts on a cycle while its room is fought in. */
+export interface Vent {
+  room: number;
+  x: number;
+  z: number;
+  phase: number;
 }
 
 export interface Door {
@@ -61,7 +96,7 @@ export interface Light {
   pool?: boolean;
 }
 
-export type PickupKind = 'health' | 'healthBig' | 'armor' | 'armorBig' | 'ammoBullets' | 'ammoShells' | 'ammoCells' | 'wKestrel' | 'wBreaker' | 'wLance' | 'pRapid' | 'pSpread' | 'pVolt' | 'pBlaze';
+export type PickupKind = 'health' | 'healthBig' | 'armor' | 'armorBig' | 'ammoBullets' | 'ammoShells' | 'ammoCells' | 'wKestrel' | 'wBreaker' | 'wLance' | 'pRapid' | 'pSpread' | 'pVolt' | 'pBlaze' | 'keycard' | 'cache';
 
 export interface PickupSpot {
   kind: PickupKind;
@@ -80,6 +115,8 @@ export interface PropSpot {
   rot?: number;
   v?: number;
   wall?: boolean;
+  /** cannot be broken: an uplink, a generator */
+  fixed?: boolean;
 }
 
 export interface Decal {
@@ -126,4 +163,7 @@ export interface FloorPlan {
   start: { x: number; z: number; yaw: number };
   exit: { x: number; z: number; room: number };
   boss: boolean;
+  objective: FloorObjective;
+  tracks: Track[];
+  vents: Vent[];
 }

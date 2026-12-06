@@ -104,7 +104,10 @@ export class Screens {
           <span>SPELLS</span><span>ARC chains lightning through a pack. FLARE sets the floor alight where it lands.</span>
           <span></span><span>Kills fill OVERDRIVE, quick chains of kills faster. Let it go to clear every round and chain lightning through up to eight foes.</span>
           <span>THE DESCENT</span><span>Nine floors, new every descent. A sealed room opens when its waves are down.</span>
-          <span></span><span>Clear the lift's room to bring it online. Floors 3, 6 and 9 hold a core guardian.</span>
+          <span></span><span>Clear the lift's room to bring it online. Some floors want more first: two generators powered, or the keycard a courier runs off with. The radar points the way.</span>
+          <span></span><span>Stand in the ring to power a generator or charge an uplink. A vault's cache is an implant, if you can take its guard.</span>
+          <span></span><span>Every zone bites: water carries your arc, trains still run the rails, racks surge, tanks heal, cryo pods freeze, vents flare. It all hurts them too.</span>
+          <span></span><span>Floors 3, 6 and 9 hold a core guardian.</span>
           <span></span><span>Between floors, choose one implant.</span>
         </div>
         <div class="menu">${btn('BACK', 'back')}</div></div>`,

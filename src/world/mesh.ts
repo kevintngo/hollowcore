@@ -191,6 +191,8 @@ export function buildWorld(plan: FloorPlan, theme: Theme, opts: WorldOpts = {}):
     const r = region[q] >= 0 ? plan.rooms[region[q]] : null;
     if (!r || r.kind === 'corridor') return { wall: L.cWall, wallUp: L.wallUp, floor: L.cFloor, ceil: L.ceil, alt: -1 };
     const st = theme.styles[r.style];
+    // a train's lane is laid in the other floor, so it reads as a track bed
+    if (floorTex[q] === 254) return { wall: st.wall, wallUp: st.wallUp, floor: st.floor === L.floor2 ? L.floor : L.floor2, ceil: st.ceil, alt: -1 };
     const alt = theme.patch > 0 ? (st.floor === L.floor2 ? L.floor : L.floor2) : -1;
     return { wall: st.wall, wallUp: st.wallUp, floor: st.floor, ceil: st.ceil, alt };
   };

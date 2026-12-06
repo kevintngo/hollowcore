@@ -115,6 +115,8 @@ export class Foe {
   phaseSummoned = -1;
   stunT = 0;
   champion = false;
+  /** carries the lift keycard: never fights, only runs */
+  courier = false;
   spin = Math.random() * TAU;
   spinT = 0;
   pose = 0;
@@ -407,6 +409,42 @@ export class Foe {
     if (l > 0.05) this.turnTo(this.vx, this.vz, dt);
   }
 
+  /** the neighbouring cell of this room that is furthest from the player by foot */
+  private flee(w: FoeWorld): boolean {
+    const lv = w.level;
+    const cx = Math.floor(this.x / CELL);
+    const cz = Math.floor(this.z / CELL);
+    if (!lv.inBounds(cx, cz)) return false;
+    const D = w.flow.dist;
+    const here = D[lv.idx(cx, cz)];
+    let best = here < 0 ? -1 : here + 0.3;
+    let bx = -1;
+    let bz = -1;
+    const vl = Math.hypot(this.vx, this.vz) || 1;
+    for (let oz = -1; oz <= 1; oz++) {
+      for (let ox = -1; ox <= 1; ox++) {
+        if (!ox && !oz) continue;
+        const nx = cx + ox;
+        const nz = cz + oz;
+        if (!lv.inBounds(nx, nz)) continue;
+        const q = lv.idx(nx, nz);
+        const dd = D[q];
+        if (dd < 0 || lv.region[q] !== this.room) continue;
+        if (ox && oz && (D[lv.idx(nx, cz)] < 0 || D[lv.idx(cx, nz)] < 0)) continue;
+        const score = dd - (ox && oz ? 0.3 : 0) + ((ox * this.vx + oz * this.vz) / vl) * 0.25;
+        if (score > best) {
+          best = score;
+          bx = nx;
+          bz = nz;
+        }
+      }
+    }
+    if (bx < 0) return false;
+    tmp.x = (bx + 0.5) * CELL;
+    tmp.z = (bz + 0.5) * CELL;
+    return true;
+  }
+
   private goal(w: FoeWorld, dist: number): boolean {
     if (this.sees && dist < 11) {
       tmp.x = w.px;
@@ -422,6 +460,13 @@ export class Foe {
     const ranged = k !== 'skitter' && k !== 'doll';
     const near = d.range[0] * (ranged ? w.reach : 1);
     const far = d.range[1] * (ranged ? w.reach : 1);
+    if (this.courier) {
+      const sp = d.speed * 1.12;
+      if (this.flee(w)) this.steer(w, dt, tmp.x, tmp.z, sp);
+      else if (dist < 6) this.steer(w, dt, this.x - dx - (dz / (dist || 1)) * 2 * this.strafe, this.z - dz + (dx / (dist || 1)) * 2 * this.strafe, sp);
+      else this.steer(w, dt, this.x, this.z, 0);
+      return;
+    }
     if (k === 'sentry') {
       this.vx = this.vz = 0;
       if (this.sees) this.turnTo(dx, dz, dt, 1.8);

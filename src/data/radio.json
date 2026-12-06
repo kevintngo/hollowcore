@@ -132,6 +132,93 @@
       "who": "OPERATOR",
       "text": "Rin? Rin, respond.",
       "once": "always"
+    },
+    "obj_generators": {
+      "who": "OPERATOR",
+      "text": "Lift's dead on this floor. Two generators feed it. Stand by each one until it spins up.",
+      "once": "run",
+      "voice": false
+    },
+    "obj_keycard": {
+      "who": "OPERATOR",
+      "text": "Lift's sealed. A courier unit is carrying the keycard. It won't fight. It'll run. Chase it down.",
+      "once": "run",
+      "voice": false
+    },
+    "lift_locked": {
+      "who": "OPERATOR",
+      "text": "Lift room's clear, but the lift is still locked. Finish the job first.",
+      "once": "always",
+      "voice": false,
+      "cooldown": 20
+    },
+    "gen_one": {
+      "who": "OPERATOR",
+      "text": "One generator up. One to go.",
+      "once": "always",
+      "voice": false,
+      "cooldown": 20
+    },
+    "key_drop": {
+      "who": "OPERATOR",
+      "text": "Courier's down. Grab the keycard.",
+      "once": "always",
+      "voice": false,
+      "cooldown": 20
+    },
+    "holdout": {
+      "who": "OPERATOR",
+      "text": "That terminal can drop every unit in the room. Stay in the ring while it charges.",
+      "once": "run",
+      "voice": false
+    },
+    "vault": {
+      "who": "OPERATOR",
+      "text": "Vault. Elite guard, and an implant cache at the back. Your call.",
+      "once": "run",
+      "voice": false
+    },
+    "gauntlet": {
+      "who": "OPERATOR",
+      "text": "Sentry line. Use the cover and take them one at a time.",
+      "once": "run",
+      "voice": false
+    },
+    "tip_market": {
+      "who": "OPERATOR",
+      "text": "The floor's flooded in places. Water carries your arc. Hit one in the water and they all feel it.",
+      "once": "run",
+      "voice": false
+    },
+    "tip_transit": {
+      "who": "OPERATOR",
+      "text": "The line is still live. When the rails light up, get off the tracks. Anything left on them gets run down.",
+      "once": "run",
+      "voice": false
+    },
+    "tip_servers": {
+      "who": "OPERATOR",
+      "text": "Racks only stop rounds for so long. When one blows, the surge stuns whatever is standing next to it.",
+      "once": "run",
+      "voice": false
+    },
+    "tip_hydro": {
+      "who": "OPERATOR",
+      "text": "Nutrient tanks. Crack one and the gel patches you up, and it gums up anything nearby.",
+      "once": "run",
+      "voice": false
+    },
+    "tip_labs": {
+      "who": "OPERATOR",
+      "text": "Cryo pods. Break one next to them and they freeze solid.",
+      "once": "run",
+      "voice": false
+    },
+    "tip_core": {
+      "who": "OPERATOR",
+      "text": "Floor vents. They flare on a cycle. Watch for the glow, and let them walk over it.",
+      "once": "run",
+      "voice": false
     }
   }
 }

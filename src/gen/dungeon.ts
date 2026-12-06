@@ -1,6 +1,7 @@
 import { Rng, hashSeed } from '../core/rng';
 import { isBossFloor, themeFor, type RoomStyle, type Theme } from '../data/themes';
 import { propFoot, propKit, propLight, type Foot } from '../world/props';
+import { TEMPLATES, variants } from './templates';
 import {
   C,
   CELL,
@@ -9,6 +10,7 @@ import {
   type Door,
   type EnemyKind,
   type Fixture,
+  type FloorObjective,
   type FloorPlan,
   type Light,
   type PickupKind,
@@ -16,6 +18,8 @@ import {
   type PropSpot,
   type Room,
   type Spawn,
+  type Track,
+  type Vent,
 } from '../world/types';
 
 const W = 64;
@@ -82,8 +86,27 @@ interface Edge {
   b: number;
 }
 
+/** how many attempts the generator has made, and how many floors it has built (for measuring it) */
+export const genStats = { tries: 0, floors: 0 };
+
+/**
+ * What unlocks the lift on a floor. The first floor is plain and every third is a boss; the other five are dealt
+ * two generator floors, two keycard floors and one plain one, in an order the run's seed decides.
+ */
+export function objectiveFor(seed: number, depth: number): FloorObjective {
+  if (isBossFloor(depth)) return 'boss';
+  if (depth <= 1) return 'lift';
+  const deck: FloorObjective[] = ['generators', 'keycard', 'generators', 'keycard', 'lift'];
+  new Rng(hashSeed(seed, 0x0b1ec7)).shuffle(deck);
+  let i = 0;
+  for (let k = 2; k < depth; k++) if (!isBossFloor(k)) i++;
+  return deck[i % deck.length];
+}
+
 export function generateFloor(seed: number, depth: number): FloorPlan {
+  genStats.floors++;
   for (let attempt = 0; attempt < 8; attempt++) {
+    genStats.tries++;
     const plan = tryFloor(hashSeed(seed, depth, attempt), seed, depth);
     if (plan) return plan;
   }
@@ -104,10 +127,13 @@ function tryFloor(s: number, seed: number, depth: number): FloorPlan | null {
   const inside = (x: number, z: number) => x >= 0 && z >= 0 && x < W && z < H;
 
   const rooms: Room[] = [];
+  /** the hand-made interior a room was sized for, or -1 */
+  const tplOf: number[] = [];
+  const objectiveWanted = boss ? 'boss' : objectiveFor(seed, depth);
+  const wantVault = rng.chance(depth === 1 ? 0.6 : 0.85);
   const target = Math.min(13, 7 + Math.ceil(depth * 0.8));
-  const span = Math.min(60, 28 + target * 2.6);
-  const lo = Math.floor((W - span) / 2);
-  const hi = Math.floor((W + span) / 2);
+  // two of a floor's rooms are side rooms hung off the rest afterwards: somewhere to rest, and a vault
+  const mainTarget = target - 1 - (wantVault ? 1 : 0);
   const fits = (x: number, z: number, w: number, h: number) => {
     if (x < 2 || z < 2 || x + w > W - 2 || z + h > H - 2) return false;
     for (const r of rooms) {
@@ -115,39 +141,199 @@ function tryFloor(s: number, seed: number, depth: number): FloorPlan | null {
     }
     return true;
   };
-  const addRoom = (x: number, z: number, w: number, h: number, kind: Room['kind']) => {
+  const addRoom = (x: number, z: number, w: number, h: number, kind: Room['kind'], tpl = -1) => {
     const r: Room = { id: rooms.length, kind, x, z, w, h, ceil: CORRIDOR_H, style: 0, doors: [], waves: [], state: 'idle', seen: false, cells: [], cx: (x + w / 2) * CELL, cz: (z + h / 2) * CELL };
     rooms.push(r);
+    tplOf.push(tpl);
     return r;
   };
+  const tplWeights = TEMPLATES.map((t) => {
+    const a = t.length * t[0].length;
+    return a <= 36 ? 3 : a <= 64 ? 2.6 : 1;
+  });
+  /** A room's size, and the hand-made interior it was sized for (if any). */
+  const slot = (): [number, number, number] => {
+    let w: number;
+    let h: number;
+    let t = -1;
+    if (rng.chance(0.6)) {
+      t = rng.weighted(
+        TEMPLATES.map((_, i) => i),
+        tplWeights,
+      );
+      w = TEMPLATES[t][0].length;
+      h = TEMPLATES[t].length;
+    } else {
+      const k = rng.next();
+      if (k < 0.34) {
+        w = rng.int(5, 6);
+        h = rng.int(5, 6);
+      } else if (k < 0.84) {
+        w = rng.int(6, 9);
+        h = rng.int(5, 9);
+      } else {
+        w = rng.int(9, 12);
+        h = rng.int(8, 11);
+      }
+    }
+    if (rng.chance(0.5)) [w, h] = [h, w];
+    return [w, h, t];
+  };
+  /** Somewhere for a room right beside another: a short gap away, and overlapping it enough for a straight way through. */
+  const beside = (a: Room, w: number, h: number): [number, number] | null => {
+    for (let t = 0; t < 12; t++) {
+      const gap = rng.weighted([3, 4, 5, 6, 8], [2.2, 3, 2, 1.2, 0.6]);
+      const side = rng.int(0, 3);
+      let x: number;
+      let z: number;
+      if (side < 2) {
+        x = side === 0 ? a.x + a.w + gap : a.x - gap - w;
+        z = rng.int(a.z - h + 3, a.z + a.h - 3);
+      } else {
+        z = side === 2 ? a.z + a.h + gap : a.z - gap - h;
+        x = rng.int(a.x - w + 3, a.x + a.w - 3);
+      }
+      if (fits(x, z, w, h)) return [x, z];
+    }
+    return null;
+  };
   if (boss) {
+    // the arena goes against one edge of the map, and the rest of the floor grows away from it
     const bw = rng.int(14, 16);
     const bh = rng.int(14, 16);
     const side = rng.int(0, 3);
-    const bx = side === 0 ? lo : side === 1 ? hi - bw : rng.int(lo, hi - bw);
-    const bz = side === 2 ? lo : side === 3 ? hi - bh : rng.int(lo, hi - bh);
-    addRoom(Math.max(2, bx), Math.max(2, bz), bw, bh, 'boss');
+    const mid = (len: number) => Math.floor((W - len) / 2) + rng.int(-6, 6);
+    const bx = side === 0 ? 3 + rng.int(0, 3) : side === 1 ? W - 3 - bw - rng.int(0, 3) : mid(bw);
+    const bz = side === 2 ? 3 + rng.int(0, 3) : side === 3 ? H - 3 - bh - rng.int(0, 3) : mid(bh);
+    addRoom(bx, bz, bw, bh, 'boss');
   }
-  for (let tries = 0; tries < 900 && rooms.length < target; tries++) {
-    const r = rng.next();
-    let w: number;
-    let h: number;
-    if (r < 0.38) {
-      w = rng.int(4, 6);
-      h = rng.int(4, 6);
-    } else if (r < 0.85) {
-      w = rng.int(6, 9);
-      h = rng.int(5, 9);
+  // how strung out the floor is: high makes a chain of rooms, low a clump
+  const chain = rng.range(0.2, 0.7);
+  const mainCount = () => rooms.length - (boss ? 1 : 0);
+  for (let tries = 0; tries < 500 && mainCount() < mainTarget; tries++) {
+    const [w, h, t] = slot();
+    let at: [number, number] | null = null;
+    if (!rooms.length) {
+      const x = Math.floor((W - w) / 2) + rng.int(-5, 5);
+      const z = Math.floor((H - h) / 2) + rng.int(-5, 5);
+      if (fits(x, z, w, h)) at = [x, z];
     } else {
-      w = rng.int(9, 12);
-      h = rng.int(8, 11);
+      const anchors = rooms.filter((r) => r.kind !== 'boss');
+      at = beside(!anchors.length ? rooms[0] : rng.chance(chain) ? anchors[anchors.length - 1] : rng.pick(anchors), w, h);
     }
-    if (rng.chance(0.5)) [w, h] = [h, w];
-    const x = rng.int(lo, Math.max(lo, hi - w));
-    const z = rng.int(lo, Math.max(lo, hi - h));
-    if (fits(x, z, w, h)) addRoom(x, z, w, h, 'combat');
+    if (at) addRoom(at[0], at[1], w, h, 'combat', t);
   }
-  if (rooms.length < 6) return null;
+  if (mainCount() < 5) return null;
+
+  const cx = (r: Room) => r.x + r.w / 2;
+  const cz = (r: Room) => r.z + r.h / 2;
+  const d = (a: Room, b: Room) => Math.hypot(cx(a) - cx(b), cz(a) - cz(b));
+  /** How far apart two rooms' walls are, along each axis. */
+  const apart = (a: Room, b: Room): [number, number] => [Math.max(0, a.x - (b.x + b.w), b.x - (a.x + a.w)), Math.max(0, a.z - (b.z + b.h), b.z - (a.z + a.h))];
+  const linkCost = (a: Room, b: Room) => {
+    const [gx, gz] = apart(a, b);
+    return gx + gz + d(a, b) * 0.05;
+  };
+  // a spanning tree over the rooms, nearest walls first; the boss arena hangs off it by one door
+  const edges: Edge[] = [];
+  const linked = (a: number, b: number) => edges.some((e) => (e.a === a && e.b === b) || (e.b === a && e.a === b));
+  {
+    const first = boss ? 1 : 0;
+    const inTree = rooms.map(() => false);
+    inTree[first] = true;
+    for (let k = first + 1; k < rooms.length; k++) {
+      let best = Infinity;
+      let ba = -1;
+      let bb = -1;
+      for (let a = first; a < rooms.length; a++) {
+        if (!inTree[a]) continue;
+        for (let b = first; b < rooms.length; b++) {
+          if (inTree[b]) continue;
+          const dd = linkCost(rooms[a], rooms[b]);
+          if (dd < best) {
+            best = dd;
+            ba = a;
+            bb = b;
+          }
+        }
+      }
+      inTree[bb] = true;
+      edges.push({ a: ba, b: bb });
+    }
+    if (boss) {
+      let near = 1;
+      for (let a = 2; a < rooms.length; a++) if (linkCost(rooms[a], rooms[0]) < linkCost(rooms[near], rooms[0])) near = a;
+      edges.push({ a: near, b: 0 });
+    }
+  }
+  const hopsFrom = (from: number) => {
+    const dist: number[] = rooms.map(() => Infinity);
+    dist[from] = 0;
+    const qu = [from];
+    while (qu.length) {
+      const a = qu.shift()!;
+      for (const e of edges) {
+        const b = e.a === a ? e.b : e.b === a ? e.a : -1;
+        if (b >= 0 && dist[b] === Infinity) {
+          dist[b] = dist[a] + 1;
+          qu.push(b);
+        }
+      }
+    }
+    return dist;
+  };
+  const degree = (i: number) => edges.reduce((s, e) => s + (e.a === i || e.b === i ? 1 : 0), 0);
+
+  // where the floor starts and ends: as far apart as the tree allows, and starting in a dead end if there is one
+  let startRoom: Room;
+  let exitRoom: Room;
+  if (boss) {
+    exitRoom = rooms[0];
+    const dist = hopsFrom(0);
+    const cands = rooms.filter((r) => r.id !== 0 && r.w * r.h <= 64);
+    cands.sort((p, q) => dist[q.id] - dist[p.id] || degree(p.id) - degree(q.id) || d(q, exitRoom) - d(p, exitRoom));
+    startRoom = cands[0] ?? rooms[1];
+  } else {
+    const leaves = rooms.filter((r) => degree(r.id) === 1 && r.w * r.h <= 64);
+    const pool = leaves.length ? leaves : rooms;
+    let best = -1;
+    startRoom = pool[0];
+    for (const r of pool) {
+      const dist = hopsFrom(r.id);
+      const far = Math.max(...rooms.map((o) => (dist[o.id] === Infinity ? 0 : dist[o.id] * 100 + d(r, o))));
+      if (far > best) {
+        best = far;
+        startRoom = r;
+      }
+    }
+    const dist = hopsFrom(startRoom.id);
+    exitRoom = rooms.filter((r) => r !== startRoom).sort((p, q) => dist[q.id] * 100 + d(q, startRoom) - (dist[p.id] * 100 + d(p, startRoom)))[0];
+    exitRoom.kind = 'exit';
+  }
+  startRoom.kind = 'start';
+
+  // the side rooms: each hangs off one room by one door, so going in is the player's choice
+  const mainRooms = rooms.slice();
+  const annex = (far: boolean): Room | null => {
+    const dist = hopsFrom(startRoom.id);
+    const hosts = mainRooms.filter((r) => r.kind === 'combat' && (!far || dist[r.id] >= 2));
+    rng.shuffle(hosts);
+    for (const host of hosts) {
+      const w = rng.int(5, 6);
+      const h = rng.int(5, 6);
+      const at = beside(host, w, h);
+      if (!at) continue;
+      const r = addRoom(at[0], at[1], w, h, 'combat');
+      edges.push({ a: host.id, b: r.id });
+      return r;
+    }
+    return null;
+  };
+  const restRoom = annex(false);
+  if (restRoom) restRoom.kind = 'loot';
+  const vaultRoom = wantVault ? annex(true) : null;
+  if (vaultRoom) vaultRoom.role = 'vault';
+
   for (const r of rooms) {
     for (let z = r.z; z < r.z + r.h; z++) {
       for (let x = r.x; x < r.x + r.w; x++) {
@@ -164,50 +350,46 @@ function tryFloor(s: number, seed: number, depth: number): FloorPlan | null {
       }
     }
   }
-
   const n = rooms.length;
-  const cx = (r: Room) => r.x + r.w / 2;
-  const cz = (r: Room) => r.z + r.h / 2;
-  const d = (a: Room, b: Room) => Math.hypot(cx(a) - cx(b), cz(a) - cz(b));
-  const inTree = new Array(n).fill(false);
-  inTree[0] = true;
-  const edges: Edge[] = [];
-  for (let k = 1; k < n; k++) {
-    let best = Infinity;
-    let ba = -1;
-    let bb = -1;
-    for (let a = 0; a < n; a++) {
-      if (!inTree[a]) continue;
-      for (let b = 0; b < n; b++) {
-        if (inTree[b]) continue;
-        const dd = d(rooms[a], rooms[b]);
-        if (dd < best) {
-          best = dd;
-          ba = a;
-          bb = b;
-        }
-      }
+
+  /** Where two rooms face each other squarely: the side of `a` that faces `b`, and the cells along it both can open a door at. */
+  const facing = (a: Room, b: Room): { side: number; lo: number; hi: number } | null => {
+    const [gx, gz] = apart(a, b);
+    if (gx > 0 && gz === 0) {
+      const lo = Math.max(a.z, b.z) + 1;
+      const hi = Math.min(a.z + a.h, b.z + b.h) - 2;
+      return hi >= lo ? { side: b.x > a.x ? 0 : 1, lo, hi } : null;
     }
-    inTree[bb] = true;
-    edges.push({ a: ba, b: bb });
-  }
-  const extras = Math.floor(n / 3);
-  let added = 0;
-  for (let a = 0; a < n && added < extras; a++) {
-    const near = rooms
-      .map((r, i) => ({ i, dd: d(rooms[a], r) }))
-      .filter((o) => o.i !== a && !edges.some((e) => (e.a === a && e.b === o.i) || (e.b === a && e.a === o.i)))
-      .sort((p, q) => p.dd - q.dd);
-    if (near.length && near[0].dd < 24 && rng.chance(0.4)) {
-      if (rooms[a].kind === 'boss' || rooms[near[0].i].kind === 'boss') continue;
-      edges.push({ a, b: near[0].i });
-      added++;
+    if (gz > 0 && gx === 0) {
+      const lo = Math.max(a.x, b.x) + 1;
+      const hi = Math.min(a.x + a.w, b.x + b.w) - 2;
+      return hi >= lo ? { side: b.z > a.z ? 2 : 3, lo, hi } : null;
     }
-  }
+    return null;
+  };
 
   const doors: Door[] = [];
   const doorAt = new Map<number, number>();
   const corridorRooms: Room[] = [];
+  /** the cells each corridor was dug through, in the order it was dug */
+  const dug = new Map<number, number[]>();
+
+  /** Whether `r` can have a door at (x, z) on `side`: clear of other rooms and other doors, and opening onto free ground. */
+  const doorOk = (r: Room, x: number, z: number, side: number): boolean => {
+    if (!inside(x, z) || x < 1 || z < 1 || x > W - 2 || z > H - 2) return false;
+    for (let oz = -1; oz <= 1; oz++) {
+      for (let ox = -1; ox <= 1; ox++) {
+        const q = idx(x + ox, z + oz);
+        if (region[q] >= 0 && region[q] !== r.id && rooms[region[q]].kind !== 'corridor') return false;
+        if (cell[q] === C.Door && (ox !== 0 || oz !== 0)) return false;
+      }
+    }
+    const ox = side === 0 ? 1 : side === 1 ? -1 : 0;
+    const oz = side === 2 ? 1 : side === 3 ? -1 : 0;
+    const out = idx(x + ox, z + oz);
+    return !(nearRoom[out] >= 0 && nearRoom[out] !== r.id);
+  };
+  const sideCell = (r: Room, side: number, at: number): [number, number] => (side === 0 ? [r.x + r.w, at] : side === 1 ? [r.x - 1, at] : side === 2 ? [at, r.z + r.h] : [at, r.z - 1]);
 
   const pickDoor = (r: Room, toward: Room): [number, number] | null => {
     const dx = cx(toward) - cx(r);
@@ -220,40 +402,57 @@ function tryFloor(s: number, seed: number, depth: number): FloorPlan | null {
         if (s === side && rng.chance(0.6)) return [dr.cx, dr.cz];
       }
       for (let t = 0; t < 12; t++) {
-        let x: number;
-        let z: number;
-        if (side < 2) {
-          x = side === 0 ? r.x + r.w : r.x - 1;
-          z = r.h > 2 ? rng.int(r.z + 1, r.z + r.h - 2) : r.z;
-        } else {
-          z = side === 2 ? r.z + r.h : r.z - 1;
-          x = r.w > 2 ? rng.int(r.x + 1, r.x + r.w - 2) : r.x;
-        }
-        if (!inside(x, z) || x < 1 || z < 1 || x > W - 2 || z > H - 2) continue;
-        let ok = true;
-        for (let oz = -1; oz <= 1 && ok; oz++) {
-          for (let ox = -1; ox <= 1 && ok; ox++) {
-            const q = idx(x + ox, z + oz);
-            if (region[q] >= 0 && region[q] !== r.id && rooms[region[q]].kind !== 'corridor') ok = false;
-            if (cell[q] === C.Door && (ox !== 0 || oz !== 0)) ok = false;
-          }
-        }
-        const ox = side === 0 ? 1 : side === 1 ? -1 : 0;
-        const oz = side === 2 ? 1 : side === 3 ? -1 : 0;
-        const out = idx(x + ox, z + oz);
-        if (nearRoom[out] >= 0 && nearRoom[out] !== r.id) ok = false;
-        if (ok) return [x, z];
+        const at = side < 2 ? (r.h > 2 ? rng.int(r.z + 1, r.z + r.h - 2) : r.z) : r.w > 2 ? rng.int(r.x + 1, r.x + r.w - 2) : r.x;
+        const [x, z] = sideCell(r, side, at);
+        if (doorOk(r, x, z, side)) return [x, z];
       }
     }
     return null;
   };
 
-  const carve = (a: Room, b: Room): boolean => {
-    const da = pickDoor(a, b);
-    const db = pickDoor(b, a);
-    if (!da || !db) return false;
+  /** Two doors straight across from each other, with nothing but rock (or another corridor) between them. */
+  const straight = (a: Room, b: Room): [[number, number], [number, number]] | null => {
+    const f = facing(a, b);
+    if (!f) return null;
+    const back = f.side ^ 1;
+    const spots: number[] = [];
+    for (let at = f.lo; at <= f.hi; at++) spots.push(at);
+    rng.shuffle(spots);
+    // a door either room already has on that side is the first choice: fewer doors, and corridors that meet
+    const had = (r: Room, side: number) =>
+      r.doors
+        .map((di) => doors[di])
+        .filter((dr) => (side === 0 ? dr.cx === r.x + r.w : side === 1 ? dr.cx === r.x - 1 : side === 2 ? dr.cz === r.z + r.h : dr.cz === r.z - 1))
+        .map((dr) => (side < 2 ? dr.cz : dr.cx));
+    const first = [...had(a, f.side), ...had(b, back)].filter((at) => at >= f.lo && at <= f.hi);
+    for (const at of [...first, ...spots]) {
+      const da = sideCell(a, f.side, at);
+      const db = sideCell(b, back, at);
+      if (!doorOk(a, da[0], da[1], f.side) || !doorOk(b, db[0], db[1], back)) continue;
+      let clear = true;
+      const sx = Math.sign(db[0] - da[0]);
+      const sz = Math.sign(db[1] - da[1]);
+      for (let x = da[0] + sx, z = da[1] + sz; (x !== db[0] || z !== db[1]) && clear; x += sx, z += sz) {
+        const q = idx(x, z);
+        if (cell[q] === C.Door || nearRoom[q] >= 0) clear = false;
+        else if (region[q] >= 0 && rooms[region[q]].kind !== 'corridor') clear = false;
+      }
+      if (clear) return [da, db];
+    }
+    return null;
+  };
+
+  const carve = (a: Room, b: Room, maxLen: number): boolean => {
+    let ends = straight(a, b);
+    if (!ends) {
+      const da = pickDoor(a, b);
+      const db = pickDoor(b, a);
+      if (!da || !db) return false;
+      ends = [da, db];
+    }
+    const [da, db] = ends;
     const path = astar(da, db);
-    if (!path) return false;
+    if (!path || path.length > maxLen) return false;
     let corr: Room | null = null;
     for (const q of path) {
       if (cell[q] === C.Open && region[q] >= 0 && rooms[region[q]].kind === 'corridor') continue;
@@ -261,10 +460,12 @@ function tryFloor(s: number, seed: number, depth: number): FloorPlan | null {
       if (!corr) {
         corr = addRoom(q % W, Math.floor(q / W), 1, 1, 'corridor');
         corridorRooms.push(corr);
+        dug.set(corr.id, []);
       }
       cell[q] = C.Open;
       region[q] = corr.id;
       ceil[q] = CORRIDOR_H;
+      dug.get(corr.id)!.push(q);
     }
     for (const [door, room] of [[da, a], [db, b]] as const) {
       const q = idx(door[0], door[1]);
@@ -344,11 +545,119 @@ function tryFloor(s: number, seed: number, depth: number): FloorPlan | null {
 
   const carved: Edge[] = [];
   for (const e of edges) {
-    if (carve(rooms[e.a], rooms[e.b])) carved.push(e);
-    else if (edges.indexOf(e) < n - 1) return null;
+    if (!carve(rooms[e.a], rooms[e.b], Infinity)) return null;
+    carved.push(e);
+  }
+  // more ways round: a dead-end fighting room gets a second door to a neighbour, and a few more pairs of
+  // neighbours are joined besides, so the floor has loops and little of it is walked twice. These are only
+  // worth having short, so one that would have to wind is left out.
+  {
+    const special = (r: Room) => r.kind === 'boss' || r === restRoom || r === vaultRoom || (r === startRoom && degree(r.id) === 1);
+    const pairs: { a: number; b: number; g: number }[] = [];
+    for (let a = 0; a < n; a++) {
+      for (let b = a + 1; b < n; b++) {
+        if (special(rooms[a]) || special(rooms[b]) || linked(a, b)) continue;
+        const [gx, gz] = apart(rooms[a], rooms[b]);
+        if (gx + gz > 11) continue;
+        pairs.push({ a, b, g: gx + gz + (facing(rooms[a], rooms[b]) ? 0 : 3) + rng.next() });
+      }
+    }
+    pairs.sort((p, q) => p.g - q.g);
+    const cap = Math.max(2, Math.floor(mainRooms.length * 0.6));
+    let extra = 0;
+    const join = (p: { a: number; b: number }) => {
+      if (!carve(rooms[p.a], rooms[p.b], 13)) return;
+      const e = { a: p.a, b: p.b };
+      edges.push(e);
+      carved.push(e);
+      extra++;
+    };
+    for (const p of pairs) if (extra < cap && (degree(p.a) === 1 || degree(p.b) === 1)) join(p);
+    for (const p of pairs) if (extra < cap && !linked(p.a, p.b) && rng.chance(0.75)) join(p);
   }
   for (const dr of doors) {
     if (region[idx(dr.cx, dr.cz)] < 0) return null;
+  }
+
+  // ---- corridors worth being in: the longer ones open out to two cells wide where the rock allows
+  /** Whether rock at `q` can be opened into corridor `id` without touching a room's wall or another corridor. */
+  const canOpen = (q: number, id: number): boolean => {
+    const x = q % W;
+    const z = (q - x) / W;
+    if (x < 2 || z < 2 || x > W - 3 || z > H - 3 || cell[q] !== C.Solid || nearRoom[q] >= 0) return false;
+    for (let oz = -1; oz <= 1; oz++) {
+      for (let ox = -1; ox <= 1; ox++) {
+        const nq = idx(x + ox, z + oz);
+        if (cell[nq] === C.Door) return false;
+        if (cell[nq] !== C.Solid && region[nq] !== id) return false;
+      }
+    }
+    return true;
+  };
+  const openInto = (q: number, id: number) => {
+    cell[q] = C.Open;
+    region[q] = id;
+    ceil[q] = CORRIDOR_H;
+  };
+  const wide = new Set<number>();
+  for (const c of corridorRooms) {
+    const path = dug.get(c.id) ?? [];
+    if (path.length < 4 || !rng.chance(0.65)) continue;
+    const flip = rng.chance(0.5) ? 1 : -1;
+    let run: number[] = [];
+    const flush = () => {
+      if (run.length >= 3) {
+        for (const q of run) openInto(q, c.id);
+        wide.add(c.id);
+      }
+      run = [];
+    };
+    for (let i = 0; i < path.length; i++) {
+      const q = path[i];
+      const prev = path[i - 1] ?? -1;
+      const next = path[i + 1] ?? -1;
+      const alongX = Math.abs(prev - q) === 1 || Math.abs(next - q) === 1;
+      const alongZ = Math.abs(prev - q) === W || Math.abs(next - q) === W;
+      if (alongX === alongZ) {
+        flush();
+        continue;
+      }
+      const side = q + (alongX ? W : 1) * flip;
+      if (canOpen(side, c.id) && (!run.length || Math.abs(run[run.length - 1] - side) === (alongX ? 1 : W))) run.push(side);
+      else {
+        flush();
+        if (canOpen(side, c.id)) run.push(side);
+      }
+    }
+    flush();
+  }
+  // ...and a few have a closet off them, with something in it
+  const closets: number[] = [];
+  {
+    const spots: [number, number][] = [];
+    for (const c of corridorRooms) {
+      for (const q of dug.get(c.id) ?? []) {
+        if (cell[q] !== C.Open) continue;
+        for (const o of [1, -1, W, -W]) {
+          const nq = q + o;
+          if (!canOpen(nq, c.id)) continue;
+          let open = 0;
+          for (const o2 of [1, -1, W, -W]) if (cell[nq + o2] !== C.Solid) open++;
+          if (open === 1) spots.push([nq, c.id]);
+        }
+      }
+    }
+    rng.shuffle(spots);
+    const want = rng.int(1, 2) + (depth >= 5 ? 1 : 0);
+    for (const [q, id] of spots) {
+      if (closets.length >= want) break;
+      if (!canOpen(q, id)) continue;
+      let open = 0;
+      for (const o2 of [1, -1, W, -W]) if (cell[q + o2] !== C.Solid) open++;
+      if (open !== 1 || closets.some((o) => Math.abs((o % W) - (q % W)) + Math.abs(Math.floor(o / W) - Math.floor(q / W)) < 6)) continue;
+      openInto(q, id);
+      closets.push(q);
+    }
   }
 
   const adj: number[][] = rooms.map(() => []);
@@ -372,39 +681,47 @@ function tryFloor(s: number, seed: number, depth: number): FloorPlan | null {
     return dist;
   };
   const real = rooms.filter((r) => r.kind !== 'corridor');
-  let startRoom: Room;
-  let exitRoom: Room;
-  if (boss) {
-    exitRoom = rooms[0];
-    const dist = bfs(0);
-    const cands = real.filter((r) => r.id !== 0 && r.w * r.h <= 64);
-    cands.sort((p, q) => dist[q.id] - dist[p.id] || d(q, exitRoom) - d(p, exitRoom));
-    startRoom = cands[0] ?? real[1];
-  } else {
-    const leaves = real.filter((r) => adj[r.id].length === 1 && r.w * r.h <= 64);
-    const pool = leaves.length ? leaves : real;
-    let best = -1;
-    startRoom = pool[0];
-    for (const r of pool) {
-      const dist = bfs(r.id);
-      const far = Math.max(...real.map((o) => (dist[o.id] === Infinity ? 0 : dist[o.id] * 100 + d(r, o))));
-      if (far > best) {
-        best = far;
-        startRoom = r;
-      }
-    }
-    const dist = bfs(startRoom.id);
-    exitRoom = real.filter((r) => r !== startRoom).sort((p, q) => dist[q.id] * 100 + d(q, startRoom) - (dist[p.id] * 100 + d(p, startRoom)))[0];
-    exitRoom.kind = 'exit';
-  }
-  startRoom.kind = 'start';
-  const leaves = real.filter((r) => r.kind === 'combat' && adj[r.id].length === 1);
-  rng.shuffle(leaves);
-  for (const r of leaves.slice(0, depth <= 2 ? 2 : 1)) {
-    if (r.w * r.h <= 49) r.kind = 'loot';
-  }
+
+  // ---- what each room is for
   for (const r of real) {
-    if (r.kind === 'combat' && r.w >= 9 && r.h >= 8) r.kind = 'hall';
+    if (r.kind === 'combat' && !r.role && r.w >= 9 && r.h >= 8) r.kind = 'hall';
+  }
+  const fromStart = bfs(startRoom.id);
+  const plain = () => real.filter((r) => (r.kind === 'combat' || r.kind === 'hall') && !r.role);
+  if (!restRoom) {
+    // nowhere to hang a rest room: the smallest fighting room stands in for it
+    const c = plain()
+      .filter((r) => r.w * r.h <= 49)
+      .sort((p, q) => p.w * p.h - q.w * q.h)[0];
+    if (c) c.kind = 'loot';
+  }
+  let objective: FloorObjective = objectiveWanted;
+  if (objective === 'generators') {
+    const c = plain()
+      .filter((r) => r.w * r.h >= 30)
+      .sort((p, q) => fromStart[q.id] - fromStart[p.id] || d(q, startRoom) - d(p, startRoom));
+    if (c.length >= 2) {
+      const g1 = c[0];
+      const g2 = c.slice(1).sort((p, q) => d(q, g1) + d(q, startRoom) * 0.5 - (d(p, g1) + d(p, startRoom) * 0.5))[0];
+      g1.role = 'generator';
+      g2.role = 'generator';
+    } else objective = 'lift';
+  } else if (objective === 'keycard') {
+    const c = plain()
+      .filter((r) => r.w * r.h >= 30)
+      .sort((p, q) => fromStart[q.id] - fromStart[p.id] || d(q, exitRoom) - d(p, exitRoom));
+    if (c.length) c[0].role = 'courier';
+    else objective = 'lift';
+  }
+  if (objective !== 'generators' && rng.chance(0.55)) {
+    const c = plain().filter((r) => r.w * r.h >= 36);
+    if (c.length) rng.pick(c).role = 'holdout';
+  }
+  if (depth >= 2 && rng.chance(0.7)) {
+    const c = plain()
+      .filter((r) => Math.max(r.w, r.h) >= 8 && Math.max(r.w, r.h) / Math.min(r.w, r.h) >= 1.45)
+      .sort((p, q) => Math.max(q.w, q.h) / Math.min(q.w, q.h) - Math.max(p.w, p.h) / Math.min(p.w, p.h));
+    if (c.length) c[0].role = 'gauntlet';
   }
 
   const lights: Light[] = [];
@@ -413,6 +730,27 @@ function tryFloor(s: number, seed: number, depth: number): FloorPlan | null {
   const props: PropSpot[] = [];
   const pickups: PickupSpot[] = [];
   const taken = new Uint8Array(W * H);
+
+  /** cells an interior must leave clear: train tracks */
+  const lane = new Uint8Array(W * H);
+  /** cells whose cover is a row of server racks: props that can be shot apart, not blocks */
+  const rackAt = new Uint8Array(W * H);
+  const racks: { q: number; alongX: boolean }[] = [];
+  const tracks: Track[] = [];
+  const vents: Vent[] = [];
+  /** how many cells of built cover (blocks, pillars, racks) each room has */
+  const coverOf: number[] = rooms.map(() => 0);
+  /** Rivergate's line runs through most rooms long enough to take it, and always through some */
+  const railed = new Set<number>();
+  if (theme.key === 'transit') {
+    const fit = real.filter((r) => !r.role && (r.kind === 'combat' || r.kind === 'hall') && Math.max(r.w, r.h) >= 6 && Math.min(r.w, r.h) >= 5);
+    for (let i = fit.length - 1; i > 0; i--) {
+      const j = rng.int(0, i);
+      [fit[i], fit[j]] = [fit[j], fit[i]];
+    }
+    const n = Math.max(Math.min(3, fit.length), Math.round(fit.length * 0.6));
+    for (const r of fit.slice(0, n)) railed.add(r.id);
+  }
 
   for (const r of real) {
     const minSide = Math.min(r.w, r.h);
@@ -445,10 +783,23 @@ function tryFloor(s: number, seed: number, depth: number): FloorPlan | null {
     return out;
   }
 
+  /** The cells just inside a room's doors, and those around them: an interior leaves these open. */
+  function keepOf(r: Room): Set<number> {
+    const keep = new Set<number>();
+    for (const q of doorInside(r)) {
+      const x = q % W;
+      const z = (q - x) / W;
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) keep.add(idx(x + dx, z + dz));
+    }
+    return keep;
+  }
+
   function reachableOk(r: Room): boolean {
     const ins = doorInside(r);
     if (!ins.length) return true;
     const seen = new Uint8Array(W * H);
+    const walk = (q: number) => cell[q] === C.Open && !rackAt[q];
+    if (!walk(ins[0])) return false;
     const qu = [ins[0]];
     seen[ins[0]] = 1;
     while (qu.length) {
@@ -460,34 +811,34 @@ function tryFloor(s: number, seed: number, depth: number): FloorPlan | null {
         const nz = z + oz;
         if (nx < r.x || nz < r.z || nx >= r.x + r.w || nz >= r.z + r.h) continue;
         const nq = idx(nx, nz);
-        if (!seen[nq] && cell[nq] === C.Open) {
+        if (!seen[nq] && walk(nq)) {
           seen[nq] = 1;
           qu.push(nq);
         }
       }
     }
-    for (let z = r.z; z < r.z + r.h; z++) for (let x = r.x; x < r.x + r.w; x++) if (cell[idx(x, z)] === C.Open && !seen[idx(x, z)]) return false;
+    for (let z = r.z; z < r.z + r.h; z++) for (let x = r.x; x < r.x + r.w; x++) if (walk(idx(x, z)) && !seen[idx(x, z)]) return false;
     return true;
   }
 
-  function shape(r: Room) {
-    const keep = new Set<number>();
-    for (const q of doorInside(r)) {
-      const x = q % W;
-      const z = (q - x) / W;
-      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) keep.add(idx(x + dx, z + dz));
-    }
+  type Shape = 'box' | 'L' | 'T' | 'chamfer' | 'court' | 'pilasters' | 'plus' | 'notch' | 'split';
+
+  function shape(r: Room, forced?: Shape) {
+    const keep = keepOf(r);
     const cutq: number[] = [];
     const cut = (x: number, z: number) => {
       if (x < r.x || z < r.z || x >= r.x + r.w || z >= r.z + r.h) return;
       const q = idx(x, z);
-      if (keep.has(q) || cell[q] !== C.Open) return;
+      if (keep.has(q) || lane[q] || cell[q] !== C.Open) return;
       cell[q] = C.Solid;
       region[q] = -1;
       cutq.push(q);
     };
-    const big = r.w >= 9 && r.h >= 9;
-    const kind = rng.weighted(['box', 'L', 'T', 'chamfer', 'court', 'pilasters'] as const, [2.4, 1.5, 0.9, 1.4, big ? 1.1 : 0, 1.2]);
+    const lo = Math.min(r.w, r.h);
+    const hi = Math.max(r.w, r.h);
+    const kind =
+      forced ??
+      rng.weighted(['box', 'L', 'T', 'chamfer', 'court', 'pilasters', 'plus', 'notch', 'split'] as const, [1.0, 1.6, 1.2, 0.9, lo >= 7 ? 1.4 : 0, 0.7, lo >= 6 ? 1.0 : 0, hi >= 7 ? 1.1 : 0, hi >= 8 && lo >= 5 ? 0.8 : 0]);
     if (kind === 'L') {
       const cw = Math.max(2, Math.floor(r.w * rng.range(0.34, 0.5)));
       const ch = Math.max(2, Math.floor(r.h * rng.range(0.34, 0.5)));
@@ -510,8 +861,48 @@ function tryFloor(s: number, seed: number, depth: number): FloorPlan | null {
           else cut(r.x + e, r.z + i);
         }
       }
+    } else if (kind === 'notch') {
+      // a bite out of the middle of one side: a U
+      const alongX = r.w >= r.h;
+      const far = rng.chance(0.5);
+      const L = alongX ? r.w : r.h;
+      const S = alongX ? r.h : r.w;
+      const a = Math.max(2, Math.floor(L / 3));
+      const d = Math.max(1, Math.floor(S * rng.range(0.3, 0.45)));
+      for (let i = a; i < L - a; i++) {
+        for (let j = 0; j < d; j++) {
+          const e = far ? S - 1 - j : j;
+          if (alongX) cut(r.x + i, r.z + e);
+          else cut(r.x + e, r.z + i);
+        }
+      }
+    } else if (kind === 'plus') {
+      // all four corners gone: a cross
+      const cw = Math.max(1, Math.floor(r.w * 0.27));
+      const ch = Math.max(1, Math.floor(r.h * 0.27));
+      for (let j = 0; j < ch; j++) {
+        for (let i = 0; i < cw; i++) {
+          cut(r.x + i, r.z + j);
+          cut(r.x + r.w - 1 - i, r.z + j);
+          cut(r.x + i, r.z + r.h - 1 - j);
+          cut(r.x + r.w - 1 - i, r.z + r.h - 1 - j);
+        }
+      }
+    } else if (kind === 'split') {
+      // a wall across the middle with a gap or two in it: two chambers and a choke
+      const alongX = r.w >= r.h;
+      const L = alongX ? r.w : r.h;
+      const S = alongX ? r.h : r.w;
+      const m = Math.floor(L / 2) + (L % 2 === 0 && rng.chance(0.5) ? -1 : 0);
+      const gaps = new Set<number>(S >= 7 ? [1, S - 2] : [rng.chance(0.5) ? 1 : S - 2]);
+      if (S >= 9) gaps.add(Math.floor(S / 2));
+      for (let j = 0; j < S; j++) {
+        if (gaps.has(j)) continue;
+        if (alongX) cut(r.x + m, r.z + j);
+        else cut(r.x + j, r.z + m);
+      }
     } else if (kind === 'chamfer') {
-      const k = Math.min(r.w, r.h) >= 8 ? 2 : 1;
+      const k = lo >= 8 ? 2 : 1;
       for (let j = 0; j < k; j++) {
         for (let i = 0; i < k - j; i++) {
           cut(r.x + i, r.z + j);
@@ -521,8 +912,8 @@ function tryFloor(s: number, seed: number, depth: number): FloorPlan | null {
         }
       }
     } else if (kind === 'court') {
-      const iw = Math.max(2, Math.min(4, Math.round(r.w * 0.3)));
-      const ih = Math.max(2, Math.min(4, Math.round(r.h * 0.3)));
+      const iw = Math.max(1, Math.min(4, Math.round(r.w * 0.3)));
+      const ih = Math.max(1, Math.min(4, Math.round(r.h * 0.3)));
       const x0 = r.x + Math.floor((r.w - iw) / 2);
       const z0 = r.z + Math.floor((r.h - ih) / 2);
       for (let z = z0; z < z0 + ih; z++) for (let x = x0; x < x0 + iw; x++) cut(x, z);
@@ -543,49 +934,93 @@ function tryFloor(s: number, seed: number, depth: number): FloorPlan | null {
         cell[q] = C.Open;
         region[q] = r.id;
       }
-      return;
-    }
-    const mx = r.x + r.w / 2 - 0.5;
-    const mz = r.z + r.h / 2 - 0.5;
-    let best = -1;
-    let bd = Infinity;
-    for (let z = r.z; z < r.z + r.h; z++) {
-      for (let x = r.x; x < r.x + r.w; x++) {
-        if (cell[idx(x, z)] !== C.Open) continue;
-        const dd = (x - mx) * (x - mx) + (z - mz) * (z - mz);
-        if (dd < bd) {
-          bd = dd;
-          best = idx(x, z);
-        }
-      }
-    }
-    if (best >= 0) {
-      r.cx = ((best % W) + 0.5) * CELL;
-      r.cz = (Math.floor(best / W) + 0.5) * CELL;
     }
   }
 
-  function furnish(r: Room, st: RoomStyle) {
-    if (r.kind === 'combat' || r.kind === 'hall') shape(r);
+  function put(x: number, z: number, kind: number, h: number, placed: number[]): boolean {
+    const q = idx(x, z);
+    if (cell[q] !== C.Open || lane[q] || rackAt[q]) return false;
+    cell[q] = kind;
+    if (kind === C.Block) blockH[q] = h;
+    placed.push(q);
+    return true;
+  }
+  function unput(placed: number[]) {
+    for (const q of placed) {
+      if (rackAt[q]) {
+        rackAt[q] = 0;
+        const i = racks.findIndex((k) => k.q === q);
+        if (i >= 0) racks.splice(i, 1);
+      } else {
+        cell[q] = C.Open;
+        blockH[q] = 0;
+      }
+    }
+    placed.length = 0;
+  }
+  /** In the server halls, tall cover is a row of racks, which can be shot apart. */
+  function racked(h: number) {
+    return theme.key === 'servers' && h > 1.6;
+  }
+  function putRack(x: number, z: number, alongX: boolean, placed: number[]): boolean {
+    const q = idx(x, z);
+    if (cell[q] !== C.Open || lane[q] || rackAt[q]) return false;
+    rackAt[q] = 1;
+    racks.push({ q, alongX });
+    placed.push(q);
+    return true;
+  }
+
+  /** A hand-made interior, turned to suit the doors. False if none of its turns fits. */
+  function stamp(r: Room, t: number, st: RoomStyle): boolean {
+    const keep = keepOf(r);
+    const opts = rng.shuffle(variants(t).filter((g) => g[0].length === r.w && g.length === r.h));
+    let best: string[] | null = null;
+    let bestBad = Infinity;
+    for (const g of opts) {
+      let bad = 0;
+      for (let z = 0; z < r.h; z++) for (let x = 0; x < r.w; x++) if (g[z][x] !== '.' && keep.has(idx(r.x + x, r.z + z))) bad++;
+      if (bad < bestBad) {
+        bestBad = bad;
+        best = g;
+      }
+    }
+    if (!best || bestBad > 3) return false;
+    const low = rng.range(1.0, 1.2);
+    const tall = st.blockH && st.blockH[1] > 1.6 ? rng.range(st.blockH[0], st.blockH[1]) : rng.range(2.2, 2.6);
     const placed: number[] = [];
-    const put = (x: number, z: number, kind: number, h: number) => {
-      const q = idx(x, z);
-      if (cell[q] !== C.Open) return;
-      cell[q] = kind;
-      if (kind === C.Block) blockH[q] = h;
-      placed.push(q);
-    };
+    for (let z = 0; z < r.h; z++) {
+      for (let x = 0; x < r.w; x++) {
+        const ch = best[z][x];
+        if (ch === '.' || keep.has(idx(r.x + x, r.z + z))) continue;
+        if (ch === '#') put(r.x + x, r.z + z, C.Solid, 0, placed);
+        else if (ch === 'O' && racked(tall)) putRack(r.x + x, r.z + z, best[z][x - 1] === 'O' || best[z][x + 1] === 'O' || !(best[z - 1]?.[x] === 'O' || best[z + 1]?.[x] === 'O'), placed);
+        else put(r.x + x, r.z + z, C.Block, ch === 'o' ? low : tall, placed);
+      }
+    }
+    if (!reachableOk(r)) {
+      unput(placed);
+      return false;
+    }
+    coverOf[r.id] += placed.length;
+    return true;
+  }
+
+  /** The pillars and blocks a room's style calls for, as before: grids, rows, islands and rings in the bigger rooms. */
+  function dress(r: Room, st: RoomStyle) {
+    const placed: number[] = [];
     const inset = 2;
     if (st.pillars && Math.min(r.w, r.h) >= 7) {
       const sp = rng.chance(0.5) ? 3 : 4;
       for (let z = r.z + inset; z < r.z + r.h - inset; z += sp) {
         for (let x = r.x + inset; x < r.x + r.w - inset; x += sp) {
-          if (rng.chance(r.kind === 'boss' ? 0.55 : 0.8)) put(x, z, C.Solid, 0);
+          if (rng.chance(r.kind === 'boss' ? 0.55 : 0.8)) put(x, z, C.Solid, 0, placed);
         }
       }
     }
     if (st.blocks && Math.min(r.w, r.h) >= 6) {
       const [h0, h1] = st.blockH ?? [1, 1.2];
+      const block = (x: number, z: number, hh: number, alongX: boolean) => (racked(hh) ? putRack(x, z, alongX, placed) : put(x, z, C.Block, hh, placed));
       if (st.blocks === 'rows') {
         const alongX = r.w >= r.h;
         const L1 = alongX ? r.w : r.h;
@@ -596,7 +1031,7 @@ function tryFloor(s: number, seed: number, depth: number): FloorPlan | null {
             if ((a - inset) % 5 === 4) continue;
             const x = alongX ? r.x + a : r.x + b;
             const z = alongX ? r.z + b : r.z + a;
-            put(x, z, C.Block, hh);
+            block(x, z, hh, alongX);
           }
         }
       } else if (st.blocks === 'islands') {
@@ -607,10 +1042,10 @@ function tryFloor(s: number, seed: number, depth: number): FloorPlan | null {
           const x = rng.int(r.x + inset, r.x + r.w - inset - w);
           const z = rng.int(r.z + inset, r.z + r.h - inset - h);
           let free = true;
-          for (let zz = z - 1; zz <= z + h && free; zz++) for (let xx = x - 1; xx <= x + w && free; xx++) if (cell[idx(xx, zz)] !== C.Open) free = false;
+          for (let zz = z - 1; zz <= z + h && free; zz++) for (let xx = x - 1; xx <= x + w && free; xx++) if (cell[idx(xx, zz)] !== C.Open || rackAt[idx(xx, zz)]) free = false;
           if (!free) continue;
           const hh = rng.range(h0, h1);
-          for (let zz = z; zz < z + h; zz++) for (let xx = x; xx < x + w; xx++) put(xx, zz, C.Block, hh);
+          for (let zz = z; zz < z + h; zz++) for (let xx = x; xx < x + w; xx++) block(xx, zz, hh, w >= h);
         }
       } else if (st.blocks === 'ring') {
         const x0 = r.x + inset;
@@ -620,26 +1055,216 @@ function tryFloor(s: number, seed: number, depth: number): FloorPlan | null {
         const hh = rng.range(h0, h1);
         for (let x = x0; x <= x1; x++) {
           if ((x - x0) % 4 !== 2) {
-            put(x, z0, C.Block, hh);
-            put(x, z1, C.Block, hh);
+            block(x, z0, hh, true);
+            block(x, z1, hh, true);
           }
         }
         for (let z = z0 + 1; z < z1; z++) {
           if ((z - z0) % 4 !== 2) {
-            put(x0, z, C.Block, hh);
-            put(x1, z, C.Block, hh);
+            block(x0, z, hh, false);
+            block(x1, z, hh, false);
           }
         }
       }
     }
-    if (!reachableOk(r)) {
-      for (const q of placed) {
-        cell[q] = C.Open;
-        blockH[q] = 0;
+    if (!reachableOk(r)) unput(placed);
+    coverOf[r.id] += placed.length;
+  }
+
+  /**
+   * Makes sure a fighting room has cover to fight around, whatever its size or style: if what it has falls short,
+   * blocks (or pillars, or racks) go in to a simple mirrored pattern. `clear` keeps cells free; `only` forces a pattern.
+   */
+  function ensureCover(r: Room, st: RoomStyle, clear?: Set<number>, only?: string) {
+    let open = 0;
+    for (let z = r.z; z < r.z + r.h; z++) for (let x = r.x; x < r.x + r.w; x++) if (cell[idx(x, z)] === C.Open && !rackAt[idx(x, z)]) open++;
+    const need = Math.max(r.w * r.h >= 30 ? 2 : 1, Math.round(open / 13));
+    if (coverOf[r.id] >= need) return;
+    const keep = keepOf(r);
+    const long = r.w >= r.h;
+    const LA = Math.max(r.w, r.h);
+    const SH = Math.min(r.w, r.h);
+    const at = (a: number, b: number): [number, number] => (long ? [r.x + a, r.z + b] : [r.x + b, r.z + a]);
+    const qa = Math.max(1, Math.round(LA * 0.25));
+    const qb = Math.max(1, Math.round(SH * 0.25));
+    const ma = Math.floor((LA - 1) / 2);
+    const mb = Math.floor((SH - 1) / 2);
+    const quad: [number, number][] = [[qa, qb], [LA - 1 - qa, qb], [qa, SH - 1 - qb], [LA - 1 - qa, SH - 1 - qb]];
+    const center: [number, number][] = [[ma, mb]];
+    if (LA % 2 === 0) center.push([ma + 1, mb]);
+    if (SH % 2 === 0 && SH >= 6) {
+      center.push([ma, mb + 1]);
+      if (LA % 2 === 0) center.push([ma + 1, mb + 1]);
+    }
+    const diag: [number, number][] = [[qa, qb], [LA - 1 - qa, SH - 1 - qb]];
+    if (LA >= 7) diag.push([ma, mb]);
+    const P: Record<string, [number, number][]> = {
+      quad,
+      pair: [[qa, mb], [LA - 1 - qa, SH - 1 - mb]],
+      diag,
+      center,
+      bars: [],
+      stagger: [],
+      ring: LA >= 9 && SH >= 7 ? [...quad, [ma, qb], [ma, SH - 1 - qb], [qa, mb], [LA - 1 - qa, mb]] : [],
+    };
+    for (let b = SH >= 6 ? 2 : 1; b <= SH - (SH >= 6 ? 3 : 2); b++) P.bars.push([qa, b], [LA - 1 - qa, b]);
+    for (let a = 1, i = 0; a <= LA - 2; a += 2, i++) P.stagger.push([a, i % 2 ? Math.max(1, mb - 1) : Math.min(SH - 2, mb + 1)]);
+    const names = only ? [only] : rng.shuffle(Object.keys(P).filter((k) => P[k].length));
+    const mat = theme.key === 'servers' ? 'rack' : st.pillars && rng.chance(0.4) ? 'pillar' : 'block';
+    for (const name of names) {
+      if (coverOf[r.id] >= need) break;
+      const hh = mat !== 'block' ? 2.4 : st.blockH ? rng.range(st.blockH[0], st.blockH[1]) : rng.chance(0.55) ? rng.range(1.0, 1.25) : rng.range(2.0, 2.5);
+      const mine = new Set<number>();
+      for (const [a, b] of P[name]) {
+        const [x, z] = at(a, b);
+        if (x >= r.x + 1 && z >= r.z + 1 && x < r.x + r.w - 1 && z < r.z + r.h - 1) mine.add(idx(x, z));
+      }
+      const placed: number[] = [];
+      for (const q of mine) {
+        if (cell[q] !== C.Open || rackAt[q] || keep.has(q) || lane[q] || clear?.has(q)) continue;
+        // nothing goes hard against cover that is already there: every lane stays a lane
+        let crowded = false;
+        for (const o of [1, -1, W, -W]) if (!mine.has(q + o) && (cell[q + o] !== C.Open || rackAt[q + o])) crowded = true;
+        if (crowded) continue;
+        const x = q % W;
+        const z = (q - x) / W;
+        if (mat === 'rack') putRack(x, z, name === 'bars' ? !long : long, placed);
+        else put(x, z, mat === 'pillar' ? C.Solid : C.Block, hh, placed);
+      }
+      if (!placed.length) continue;
+      if (!reachableOk(r)) {
+        unput(placed);
+        continue;
+      }
+      coverOf[r.id] += placed.length;
+    }
+  }
+
+  /** A train line through a station room: one lane, wall to wall, that everything else keeps off. */
+  function layTrack(r: Room): boolean {
+    const alongX = r.w >= r.h;
+    const LA = alongX ? r.w : r.h;
+    const SH = alongX ? r.h : r.w;
+    if (LA < 6 || SH < 5) return false;
+    const rows: number[] = [];
+    for (let i = 1; i <= SH - 2; i++) rows.push(i);
+    const mid = (SH - 1) / 2;
+    const order = rows.map((i) => ({ i, k: Math.abs(i - mid) + rng.next() * 1.5 })).sort((p, q) => p.k - q.k);
+    for (const { i } of order) {
+      const e0 = alongX ? idx(r.x - 1, r.z + i) : idx(r.x + i, r.z - 1);
+      const e1 = alongX ? idx(r.x + r.w, r.z + i) : idx(r.x + i, r.z + r.h);
+      if (cell[e0] !== C.Solid || cell[e1] !== C.Solid) continue;
+      for (let a = 0; a < LA; a++) {
+        const q = alongX ? idx(r.x + a, r.z + i) : idx(r.x + i, r.z + a);
+        lane[q] = 1;
+        taken[q] = 1;
+        floorTex[q] = 254;
+      }
+      tracks.push({ room: r.id, axis: alongX ? 'x' : 'z', fixed: ((alongX ? r.z : r.x) + i + 0.5) * CELL, a0: (alongX ? r.x : r.z) * CELL, a1: (alongX ? r.x + r.w : r.z + r.h) * CELL });
+      return true;
+    }
+    return false;
+  }
+
+  function furnish(r: Room, st: RoomStyle) {
+    if (r.kind === 'boss') {
+      dress(r, st);
+      return;
+    }
+    if (r.role === 'holdout' || r.role === 'generator') {
+      // an arena: the machine in the middle, clear ground round it to stand on, cover further out
+      if (rng.chance(0.5)) shape(r, 'chamfer');
+      const keep = keepOf(r);
+      const mx = r.x + r.w / 2 - 0.5;
+      const mz = r.z + r.h / 2 - 0.5;
+      let best = -1;
+      let bd = Infinity;
+      for (let z = r.z + 1; z < r.z + r.h - 1; z++) {
+        for (let x = r.x + 1; x < r.x + r.w - 1; x++) {
+          const q = idx(x, z);
+          if (cell[q] !== C.Open || keep.has(q)) continue;
+          const dd = (x - mx) * (x - mx) + (z - mz) * (z - mz) + rng.next() * 0.01;
+          if (dd < bd) {
+            bd = dd;
+            best = q;
+          }
+        }
+      }
+      if (best < 0) {
+        r.role = undefined;
+      } else {
+        const hx = best % W;
+        const hz = (best - hx) / W;
+        r.hold = { x: (hx + 0.5) * CELL, z: (hz + 0.5) * CELL };
+        taken[best] = 1;
+        const clear = new Set<number>();
+        for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) clear.add(idx(hx + dx, hz + dz));
+        ensureCover(r, st, clear);
+        return;
+      }
+    }
+    if (r.role === 'gauntlet') {
+      ensureCover(r, st, undefined, 'stagger');
+      ensureCover(r, st);
+      return;
+    }
+    if (railed.has(r.id) && layTrack(r)) {
+      ensureCover(r, st);
+      return;
+    }
+    if (!r.role && tplOf[r.id] >= 0 && stamp(r, tplOf[r.id], st)) return;
+    shape(r, r.role === 'courier' && Math.min(r.w, r.h) >= 6 ? 'court' : undefined);
+    if (!r.role) dress(r, st);
+    ensureCover(r, st);
+  }
+
+  // Standing water. The flooded styles fill a room; in the wet zones it also pools at one end of others, so there is
+  // always some to fight in: water carries a shock to everything standing in it.
+  if (theme.key === 'market' || theme.key === 'hydro') {
+    const dry = real.filter((r) => (r.kind === 'combat' || r.kind === 'hall' || r.kind === 'exit') && !theme.styles[r.style].water);
+    for (let i = dry.length - 1; i > 0; i--) {
+      const j = rng.int(0, i);
+      [dry[i], dry[j]] = [dry[j], dry[i]];
+    }
+    const n = Math.max(Math.min(2, dry.length), Math.round(dry.length * (theme.key === 'market' ? 0.55 : 0.4)));
+    for (const r of dry.slice(0, n)) {
+      // a pool across one end of the room, or the whole of a small one
+      const alongX = r.w >= r.h;
+      const len = alongX ? r.w : r.h;
+      const span = len <= 6 ? len : Math.max(4, Math.round(len * rng.range(0.45, 0.7)));
+      const from = rng.chance(0.5) ? 0 : len - span;
+      for (let z = r.z; z < r.z + r.h; z++) {
+        for (let x = r.x; x < r.x + r.w; x++) {
+          const a = alongX ? x - r.x : z - r.z;
+          if (a >= from && a < from + span && region[idx(x, z)] === r.id) water[idx(x, z)] = 1;
+        }
       }
     }
   }
 
+  for (const k of racks) taken[k.q] = 1;
+  for (const r of real) {
+    // a room's centre is where its drops land: open floor, as near the middle as there is, with nothing put on it
+    const mx = r.x + r.w / 2 - 0.5;
+    const mz = r.z + r.h / 2 - 0.5;
+    let best = -1;
+    let bd = Infinity;
+    for (let z = r.z; z < r.z + r.h; z++) {
+      for (let x = r.x; x < r.x + r.w; x++) {
+        const q = idx(x, z);
+        if (cell[q] !== C.Open || taken[q] || lane[q]) continue;
+        const dd = (x - mx) * (x - mx) + (z - mz) * (z - mz);
+        if (dd < bd) {
+          bd = dd;
+          best = q;
+        }
+      }
+    }
+    if (best < 0) continue;
+    r.cx = ((best % W) + 0.5) * CELL;
+    r.cz = (Math.floor(best / W) + 0.5) * CELL;
+    taken[best] = 1;
+  }
   for (let q = 0; q < W * H; q++) {
     if (region[q] >= 0 && (cell[q] === C.Open || cell[q] === C.Door)) rooms[region[q]].cells.push(q);
   }
@@ -749,9 +1374,9 @@ function tryFloor(s: number, seed: number, depth: number): FloorPlan | null {
     }
   }
   for (const c of corridorRooms) {
-    let k = rng.int(0, 2);
-    for (const q of c.cells) {
-      if (cell[q] === C.Door) continue;
+    const lit = c.cells.filter((q) => cell[q] !== C.Door && !closets.includes(q));
+    let k = lit.length <= 3 ? 0 : rng.int(0, 2);
+    for (const q of lit) {
       if (k++ % 4 !== 0) continue;
       const x = ((q % W) + 0.5) * CELL;
       const z = (Math.floor(q / W) + 0.5) * CELL;
@@ -761,6 +1386,10 @@ function tryFloor(s: number, seed: number, depth: number): FloorPlan | null {
       fixtures.push({ x, y: CORRIDOR_H - 0.12, z, axis: along, len: 1.6, r: col[0], g: col[1], b: col[2] });
       lights.push({ x, y: CORRIDOR_H - 0.4, z, r: col[0] * 1.15, g: col[1] * 1.15, b: col[2] * 1.15, radius: 8, flicker: emergency || rng.chance(0.08) ? rng.range(0.5, 1) : undefined });
     }
+  }
+  for (const q of closets) {
+    const n0 = theme.neon[rng.int(0, theme.neon.length - 1)];
+    lights.push({ x: ((q % W) + 0.5) * CELL, y: 2.2, z: (Math.floor(q / W) + 0.5) * CELL, r: n0[0] * 1.2, g: n0[1] * 1.2, b: n0[2] * 1.2, radius: 6 });
   }
   for (const [lift, col] of [[exitLift, [0.35, 1.0, 0.55]], [startLift, [0.8, 0.9, 1.0]]] as const) {
     const x = ((lift.q % W) + 0.5) * CELL;
@@ -808,6 +1437,13 @@ function tryFloor(s: number, seed: number, depth: number): FloorPlan | null {
       }
     }
     return rng.shuffle(out);
+  };
+  /** where a room's foes can appear: off the walls and doors if there is room for that, and never nowhere */
+  const spawnable = (r: Room): number[] => {
+    let out = free(r, 1);
+    if (out.length < 3) out = free(r, 0);
+    if (!out.length) out = [idx(Math.floor(r.cx / CELL), Math.floor(r.cz / CELL))];
+    return out;
   };
   const center = (q: number, jitter = 0.6): [number, number] => [((q % W) + 0.5 + rng.range(-jitter, jitter) * 0.5) * CELL, (Math.floor(q / W) + 0.5 + rng.range(-jitter, jitter) * 0.5) * CELL];
 
@@ -924,6 +1560,18 @@ function tryFloor(s: number, seed: number, depth: number): FloorPlan | null {
   function placeProps(r: Room, st: RoomStyle, cells: number[]) {
     roomBoxes.length = 0;
     const area = r.cells.length;
+    for (const k of racks) {
+      if (region[k.q] !== r.id) continue;
+      addProp('rack', 2, ((k.q % W) + 0.5) * CELL, (Math.floor(k.q / W) + 0.5) * CELL, k.alongX ? 0 : Math.PI / 2, false);
+    }
+    if (r.hold) {
+      const gen = r.role === 'generator';
+      addProp(gen ? 'pump' : 'console', gen ? 0 : 1, r.hold.x, r.hold.z, r.w >= r.h ? 0 : Math.PI / 2, false);
+      props[props.length - 1].fixed = true;
+    }
+    // each zone's own piece of furniture goes in first, so every fight there has it to hand
+    const fights = r.kind !== 'loot' && r.kind !== 'start';
+    const own: string[] = !fights ? [] : theme.key === 'labs' ? ['cryo', 'cryo'] : theme.key === 'hydro' ? ['tank'] : [];
     const nWall = st.wallProps.length ? Math.min(4, 1 + Math.floor(area / 22)) : 0;
     let placedWall = 0;
     for (const w of wallCells(r)) {
@@ -945,12 +1593,12 @@ function tryFloor(s: number, seed: number, depth: number): FloorPlan | null {
       taken[w.q] = 1;
       placedWall++;
     }
-    const nCover = r.kind === 'boss' ? 6 : Math.min(7, 1 + Math.floor(area / 11));
+    const nCover = r.kind === 'boss' ? 6 : Math.min(6, 1 + Math.floor(area / 13));
     let placed = 0;
     for (let i = cells.length - 1; i >= 0 && placed < nCover; i--) {
       const q = cells[i];
       if (taken[q]) continue;
-      const key = rng.pick(st.props);
+      const key = own.pop() ?? rng.pick(st.props);
       const v = rng.int(0, propKit(key).n - 1);
       const f = propFoot(key, v);
       const rot = rng.int(0, 3) * (Math.PI / 2) + rng.range(-0.12, 0.12);
@@ -1005,7 +1653,7 @@ function tryFloor(s: number, seed: number, depth: number): FloorPlan | null {
       if (q < 0) break;
       const pack = kind === 'tick' ? Math.max(1, Math.min(rng.int(2, 3), Math.floor((b + 0.5) / COST.tick))) : 1;
       for (let j = 0; j < pack; j++) {
-        const [x, z] = center(q, 1.2);
+        const [x, z] = center(q, 0.8);
         out.push({ kind, x, z, elite: rng.chance(elite) });
         b -= COST[kind];
       }
@@ -1018,6 +1666,20 @@ function tryFloor(s: number, seed: number, depth: number): FloorPlan | null {
     const area = r.cells.length;
     const cells = free(r);
     placeProps(r, theme.styles[r.style], cells);
+    if (theme.key === 'core' && r.kind !== 'loot' && r.kind !== 'boss') {
+      const want = Math.max(2, Math.min(4, Math.round(area / 16)));
+      const got: number[] = [];
+      for (const q of free(r, 1)) {
+        if (got.length >= want) break;
+        const x = q % W;
+        const z = (q - x) / W;
+        if (r.hold && Math.hypot((x + 0.5) * CELL - r.hold.x, (z + 0.5) * CELL - r.hold.z) < CELL * 1.6) continue;
+        if (got.some((o) => Math.abs((o % W) - x) + Math.abs(Math.floor(o / W) - z) < 3)) continue;
+        got.push(q);
+        taken[q] = 1;
+        vents.push({ room: r.id, x: (x + 0.5) * CELL, z: (z + 0.5) * CELL, phase: got.length / want });
+      }
+    }
     if (r.kind === 'loot') {
       const loot: PickupKind[] = rng.shuffle(['armor', 'healthBig', 'ammoBullets', 'ammoShells', 'ammoCells', 'health'] as PickupKind[]).slice(0, 4);
       for (const k of loot) {
@@ -1042,20 +1704,102 @@ function tryFloor(s: number, seed: number, depth: number): FloorPlan | null {
     if (r.kind === 'exit') budget *= 1.45;
     if (r.kind === 'boss') budget = 4 + depth;
     const nWaves = r.kind === 'boss' ? 1 : area < 26 ? 1 : area < 60 ? 2 : 3;
-    const spawnCells = free(r, 1);
+    const spawnCells = spawnable(r);
+    /** the free cell farthest from every door: the back of the room */
+    const back = (pool: number[]): number | undefined => {
+      const ins = doorInside(r);
+      let best: number | undefined;
+      let bd = -1;
+      for (const q of pool) {
+        if (taken[q]) continue;
+        let dd = Infinity;
+        for (const iq of ins) dd = Math.min(dd, Math.hypot((iq % W) - (q % W), Math.floor(iq / W) - Math.floor(q / W)));
+        if (dd > bd) {
+          bd = dd;
+          best = q;
+        }
+      }
+      return best;
+    };
+    if (r.role === 'holdout' || r.role === 'generator') {
+      // they keep coming until the machine is done: three packs, which the game sends round and round
+      for (let w = 0; w < 3; w++) r.waves.push(fillWave(budget * 0.42 + depth * 0.2, rng.shuffle(spawnCells.slice()), elite));
+      continue;
+    }
+    if (r.role === 'vault') {
+      // what it is all for sits in plain sight at the back; the guard is heavier than the room's size would earn
+      const q = back(free(r, 0));
+      if (q === undefined) r.role = undefined;
+      else {
+        taken[q] = 1;
+        pickups.push({ kind: 'cache', x: ((q % W) + 0.5) * CELL, z: (Math.floor(q / W) + 0.5) * CELL });
+        const e = Math.max(0.3, elite * 3);
+        const cellsNow = spawnable(r);
+        r.waves.push(fillWave(budget * 0.85, cellsNow, e));
+        r.waves.push(fillWave(budget * 0.85 + depth * 0.4, rng.shuffle(cellsNow.slice()), e));
+        continue;
+      }
+    }
+    if (r.role === 'gauntlet') {
+      // sentry guns down both long walls, and the room's usual company between them
+      const alongX = r.w >= r.h;
+      const LA = alongX ? r.w : r.h;
+      const SH = alongX ? r.h : r.w;
+      const keep = keepOf(r);
+      const guns: Spawn[] = [];
+      const want = Math.min(6, 3 + Math.floor(depth / 3));
+      for (let i = 0; i < want; i++) {
+        const a = Math.round(1 + ((LA - 3) * (i + 0.5)) / want);
+        for (const b of i % 2 ? [SH - 1, 0] : [0, SH - 1]) {
+          const q = alongX ? idx(r.x + a, r.z + b) : idx(r.x + b, r.z + a);
+          if (cell[q] !== C.Open || taken[q] || keep.has(q)) continue;
+          taken[q] = 1;
+          guns.push({ kind: 'sentry', x: ((q % W) + 0.5) * CELL, z: (Math.floor(q / W) + 0.5) * CELL });
+          break;
+        }
+      }
+      if (guns.length < 2) r.role = undefined;
+      else {
+        const cellsNow = spawnable(r);
+        r.waves.push([...guns, ...fillWave(budget * 0.3, cellsNow, elite)]);
+        r.waves.push(fillWave(budget * 0.5 + depth * 0.4, rng.shuffle(cellsNow.slice()), elite));
+        continue;
+      }
+    }
     const w0 = fillWave(budget * (nWaves === 1 ? 1 : 0.45), spawnCells, elite);
     r.waves.push(w0);
     for (let w = 1; w < nWaves; w++) r.waves.push(fillWave((budget * 0.55) / (nWaves - 1) + depth * 0.4, rng.shuffle(spawnCells.slice()), elite));
     if (r.kind === 'boss') {
       r.waves[0] = [{ kind: 'matriarch', x: r.cx, z: r.cz }];
     }
+    if (r.role === 'courier') {
+      const q = back(spawnCells);
+      if (q === undefined) {
+        r.role = undefined;
+        if (objective === 'keycard') objective = 'lift';
+      } else r.waves[0].push({ kind: 'skitter', x: ((q % W) + 0.5) * CELL, z: (Math.floor(q / W) + 0.5) * CELL, courier: true });
+    }
+  }
+  // a generator floor needs both its generators: if a room could not take one, the lift just works
+  if (objective === 'generators' && real.filter((r) => r.role === 'generator').length < 2) {
+    objective = 'lift';
+    for (const r of real) if (r.role === 'generator') r.role = 'holdout';
   }
   for (const c of corridorRooms) {
-    if (c.cells.length < 7 || !rng.chance(0.35 + depth * 0.04)) continue;
-    const q = c.cells[Math.floor(c.cells.length / 2)];
-    if (cell[q] !== C.Open) continue;
-    const [x, z] = center(q, 0.2);
-    c.waves.push([{ kind: rng.pick((depth >= 3 ? ['skitter', 'warden', 'kite', 'tick'] : ['skitter', 'warden', 'kite']) as EnemyKind[]), x, z }]);
+    const open = c.cells.filter((q) => cell[q] === C.Open && !closets.includes(q));
+    if (open.length < 5 || !rng.chance(0.4 + depth * 0.04)) continue;
+    const kinds = (depth >= 3 ? ['skitter', 'warden', 'kite', 'tick'] : ['skitter', 'warden', 'kite']) as EnemyKind[];
+    const pack = 1 + (wide.has(c.id) ? 1 : 0) + (depth >= 4 && rng.chance(0.5) ? 1 : 0);
+    const wave: Spawn[] = [];
+    const mid = Math.floor(open.length / 2);
+    for (let i = 0; i < pack; i++) {
+      const [x, z] = center(open[(mid + i) % open.length], 0.4);
+      wave.push({ kind: rng.pick(kinds), x, z });
+    }
+    c.waves.push(wave);
+  }
+  for (const q of closets) {
+    pickups.push({ kind: rng.pick(['armor', 'healthBig', 'ammoBullets', 'ammoShells', 'ammoCells', 'armorBig'] as PickupKind[]), x: ((q % W) + 0.5) * CELL, z: (Math.floor(q / W) + 0.5) * CELL });
   }
   const putGun = (home: Room | undefined, kind: PickupKind, nearX?: number, nearZ?: number) => {
     if (!home) return;
@@ -1116,6 +1860,9 @@ function tryFloor(s: number, seed: number, depth: number): FloorPlan | null {
     start: { x: sx, z: sz, yaw: Math.atan2(-startLift.nx, -startLift.nz) },
     exit: { x: ex, z: ez, room: exitRoom.id },
     boss,
+    objective,
+    tracks,
+    vents,
   };
 }
 

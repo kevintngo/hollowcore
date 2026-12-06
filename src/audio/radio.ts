@@ -7,10 +7,12 @@ interface Line {
   next?: string;
   once?: 'session' | 'run' | 'always';
   cooldown?: number;
+  /** false for a line with no recording: it shows as text over a burst of squelch */
+  voice?: boolean;
 }
 
 const LINES = table.lines as Record<string, Line>;
-export const RADIO_LINES = Object.keys(LINES);
+export const RADIO_LINES = Object.keys(LINES).filter((k) => LINES[k].voice !== false);
 
 export class Radio {
   private t = 0;
@@ -64,7 +66,7 @@ export class Radio {
     const L = LINES[name];
     this.busyUntil = Infinity;
     const epoch = this.epoch;
-    void this.audio.radio(name).then((dur) => {
+    void (L.voice === false ? this.audio.blip() : this.audio.radio(name)).then((dur) => {
       if (epoch !== this.epoch) return;
       const d = dur || Math.max(1.8, L.text.length * 0.055);
       this.show(L.who, L.text, d);

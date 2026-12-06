@@ -296,8 +296,10 @@ export class Hud {
     if (lock && !g.boss?.alive) {
       el.lock.classList.add('on');
       const blitz = g.blitzLeft();
-      el.lock.textContent = `LOCKDOWN  ·  WAVE ${lock.wave}/${lock.waves}  ·  ${lock.left} HOSTILE${lock.left === 1 ? '' : 'S'}${blitz > 0 ? `  ·  BLITZ ${Math.ceil(blitz)} S` : ''}`;
-      el.lock.classList.toggle('hurry', blitz > 0 && blitz < 8);
+      const foes = `${lock.left} HOSTILE${lock.left === 1 ? '' : 'S'}`;
+      if (lock.hold) el.lock.textContent = `${lock.hold.label}  ·  ${Math.floor(lock.hold.k * 100)}%  ·  ${lock.hold.inside ? foes : 'GET BACK IN THE RING'}`;
+      else el.lock.textContent = `LOCKDOWN  ·  WAVE ${lock.wave}/${lock.waves}  ·  ${foes}${blitz > 0 ? `  ·  BLITZ ${Math.ceil(blitz)} S` : ''}`;
+      el.lock.classList.toggle('hurry', lock.hold ? !lock.hold.inside : blitz > 0 && blitz < 8);
     } else el.lock.classList.remove('on');
     const b = g.boss;
     const bossOn = !!b && b.alive && b.awake;
@@ -445,6 +447,43 @@ export class Hud {
       c.fill();
     }
     c.restore();
+    // objectives: a diamond where they are, or a pip on the rim pointing the way when they are off the map
+    const cs = Math.cos(p.yaw);
+    const sn = Math.sin(p.yaw);
+    const rim = S * 0.455;
+    const pulse = 0.75 + 0.25 * Math.sin(performance.now() / 180);
+    for (const m of g.markers()) {
+      const dx = (m.x - p.x) * k;
+      const dz = (m.z - p.z) * k;
+      let sx = dx * cs - dz * sn;
+      let sy = dx * sn + dz * cs;
+      const d = Math.hypot(sx, sy);
+      const off = d > rim;
+      if (off) {
+        sx *= rim / d;
+        sy *= rim / d;
+      }
+      c.save();
+      c.translate(S / 2 + sx, S / 2 + sy);
+      c.fillStyle = m.col;
+      c.globalAlpha = pulse;
+      const u = (off ? 3.2 : 4.2) * dpr;
+      c.beginPath();
+      if (off) {
+        c.rotate(Math.atan2(sy, sx));
+        c.moveTo(u * 1.5, 0);
+        c.lineTo(-u, u);
+        c.lineTo(-u, -u);
+      } else {
+        c.moveTo(0, -u);
+        c.lineTo(u, 0);
+        c.lineTo(0, u);
+        c.lineTo(-u, 0);
+      }
+      c.closePath();
+      c.fill();
+      c.restore();
+    }
     c.fillStyle = '#e9f4ec';
     c.beginPath();
     c.moveTo(S / 2, S / 2 - 6 * dpr);

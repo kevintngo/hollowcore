@@ -1,7 +1,7 @@
 import type * as THREE from 'three';
 import type { Level } from '../world/level';
 import { propKit, propStuff, type PropStuff } from '../world/props';
-import type { FloorPlan } from '../world/types';
+import type { FloorPlan, PropSpot } from '../world/types';
 import type { Fx } from './fx';
 
 const HP: Record<PropStuff, number> = { wood: 55, soft: 20, glass: 70, metal: 150, heavy: 280 };
@@ -33,7 +33,13 @@ export interface BreakWorld {
   sfx(name: string, x?: number, z?: number, vol?: number): void;
   opened(): void;
   boom(x: number, z: number): void;
+  /** called once a prop has come apart, for the ones that do something when they go */
+  broke?(p: PropSpot): void;
 }
+
+/** server racks are cover that does not last: a firefight chews through them */
+const RACK_HP = 110;
+const RACK_SHOT = 0.55;
 
 export class Breakage {
   private hp: Float32Array;
@@ -46,8 +52,8 @@ export class Breakage {
     this.hp = new Float32Array(n);
     this.broken = new Uint8Array(n);
     w.plan.props.forEach((p, i) => {
-      this.hp[i] = HP[propStuff(p.key)] * (0.85 + 0.3 * ((i * 0.618) % 1));
-      if (p.hang) this.broken[i] = 2;
+      this.hp[i] = (p.key === 'rack' ? RACK_HP : HP[propStuff(p.key)]) * (0.85 + 0.3 * ((i * 0.618) % 1));
+      if (p.hang || p.fixed) this.broken[i] = 2;
     });
   }
 
@@ -70,16 +76,17 @@ export class Breakage {
 
   shot(i: number, dmg: number, x: number, y: number, z: number, dx: number, dz: number) {
     if (this.broken[i]) return;
-    const s = propStuff(this.w.plan.props[i].key);
-    this.hp[i] -= dmg * SHOT[s];
+    const key = this.w.plan.props[i].key;
+    this.hp[i] -= dmg * (key === 'rack' ? RACK_SHOT : SHOT[propStuff(key)]);
     if (this.hp[i] <= 0) this.break(i, x - dx * 0.6, y, z - dz * 0.6, 4 + Math.min(4, dmg * 0.05));
   }
 
-  blast(x: number, y: number, z: number, r: number, dmg: number, power: number) {
+  blast(x: number, y: number, z: number, r: number, dmg: number, power: number, only?: string) {
     const props = this.w.plan.props;
     for (let i = 0; i < props.length; i++) {
       if (this.broken[i]) continue;
       const p = props[i];
+      if (only && p.key !== only) continue;
       const ext = p.box ? Math.min(p.box[0], p.box[1]) : Math.max(p.solid, 0.25);
       const d = Math.max(0, Math.hypot(p.x - x, p.z - z) - ext);
       if (d > r) continue;
@@ -160,6 +167,7 @@ export class Breakage {
       w.sfx(stuff === 'heavy' ? 'break_metal' : 'break_' + stuff, p.x, p.z, big ? 1 : 0.8);
     }
     if (explosive) this.fuse.push({ i, t: 0.12 + Math.random() * 0.1 });
+    w.broke?.(p);
   }
 
   update(dt: number) {

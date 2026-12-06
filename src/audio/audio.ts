@@ -200,6 +200,16 @@ export class AudioEngine {
     return buf.duration + 0.15;
   }
 
+  /** a line with no recording: just the click of the channel opening */
+  async blip(): Promise<number> {
+    const c = this.ctx;
+    if (c && c.state === 'running') {
+      this.squelch(c.currentTime, 0.07);
+      this.squelch(c.currentTime + 0.16, 0.04);
+    }
+    return 0;
+  }
+
   stopRadio() {
     const s = this.radioSrc;
     this.radioSrc = null;

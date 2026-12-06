@@ -12,12 +12,16 @@ A bullet-hell dungeon shooter for the browser, seen from above and drawn like a 
 
 Rolling makes you untouchable for a moment, so when you can't get out of the way of a pattern, roll through it. Pillars stop bullets from both sides; crates and racks do too, until they break.
 
-- **ARC** (4.5 s to recharge): lightning from Rin's gun to the foe she aims at and on to four more near it, stunning each.
-- **FLARE** (7 s): lobbed where she aims; it bursts in fire and leaves the floor burning.
-- **OVERDRIVE**: kills fill the gauge, chains of kills faster. Let it go and it wipes every round in flight and sends a chain of lightning leaping from Rin through every foe in sight.
+- **ARC** (6 s to recharge): lightning from Rin's gun to the foe she aims at and on to three more near it, stunning each.
+- **FLARE** (9 s): lobbed where she aims; it bursts in fire and leaves the floor burning.
+- **OVERDRIVE**: kills fill the gauge, chains of kills faster. Let it go and it wipes every round in flight and sends a chain of lightning leaping from Rin through up to eight foes in sight.
 - **Kills chain**: a kill within a few seconds of the last adds to the chain and the score. Heavy foes go up when they die and can take their neighbours with them; red fuel drums go up when broken.
 - **Power-ups**: champions, elites and the odd foe drop a gem for twelve seconds of RAPID FIRE, SPREAD SHOT, VOLT ROUNDS (rounds arc to the next foe) or BLAZE ROUNDS (rounds burst in flame).
 - **Rooms differ**: a lockdown may come as a SWARM, a BLITZ against the clock (beat it for a bonus), a STORM CELL calling lightning down on everyone, or a CHAMPION, one foe three times as tough. The Matriarch has a storm, a quake that breaks the floor and a pyre of fire lines on top of her rings and beams.
+- **Rooms have jobs**: a GENERATOR or an UPLINK is held, not cleared: stand in the ring while it charges and it purges the room. A VAULT keeps an implant cache behind an elite guard, and is yours to skip. A GAUNTLET is a line of sentry guns. A SAFE ROOM on every floor has supplies and no fight.
+- **Floors ask for more than the lift**: some want two generators powered before the lift will run, some a keycard carried by a courier that will not fight, only run. The radar points at what is left to do.
+- **Every zone has a hazard, and it hurts them too**: in the Drowned Market and the Hydroponic Vault, water carries an arc to everything standing in it. Trains still run the rails of Rivergate Station. Server racks get shot to pieces and stun what is beside them as they go. Nutrient tanks heal Rin and gum up foes, cryo pods freeze them, and the core's floor vents flare on a cycle.
+- **Rooms are built, not rolled**: about fifty hand-made interiors, turned and mirrored, sit among the generated ones, and every fighting room has cover.
 - **Guns come early**: the kestrel waits by the first lift, the breaker in the first fight, the lance on floor 2.
 
 ## Run it locally
