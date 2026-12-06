@@ -11,10 +11,14 @@ export const BIG: Record<string, number> = {
   boom: 0.55,
   thunder: 0.6,
   quake: 0.45,
-  overdrive: 0.4,
   pyre: 0.7,
   boss_die: 0.4,
 };
+export const SOLO: Record<string, number> = {
+  overdrive: 0.3,
+};
+export const SOLO_HOLD = 0.45;
+export const SOLO_TC = 0.3;
 export const VERB_SEND = 0.13;
 export const VERB_SEND_BIG = 0.2;
 
@@ -30,6 +34,9 @@ export class AudioEngine {
   private sfxBus!: GainNode;
   private bigBus!: GainNode;
   private duckGain!: GainNode;
+  private bigDuck!: GainNode;
+  private soloBus!: GainNode;
+  private soloEnd = 0;
   private nearBus!: GainNode;
   private stunSfx!: BiquadFilterNode;
   private stunMusic!: BiquadFilterNode;
@@ -81,7 +88,11 @@ export class AudioEngine {
       this.sfxBus.connect(this.duckGain);
       this.duckGain.connect(this.stunSfx);
       this.bigBus = c.createGain();
-      this.bigBus.connect(this.stunSfx);
+      this.bigDuck = c.createGain();
+      this.bigBus.connect(this.bigDuck);
+      this.bigDuck.connect(this.stunSfx);
+      this.soloBus = c.createGain();
+      this.soloBus.connect(this.stunSfx);
       const verb = c.createConvolver();
       verb.buffer = roomImpulse(c);
       verb.connect(this.stunSfx);
@@ -92,7 +103,8 @@ export class AudioEngine {
         g.connect(verb);
       };
       send(this.duckGain, VERB_SEND);
-      send(this.bigBus, VERB_SEND_BIG);
+      send(this.bigDuck, VERB_SEND_BIG);
+      send(this.soloBus, VERB_SEND_BIG);
       this.nearBus = c.createGain();
       this.nearBus.connect(comp);
       this.musicBus = c.createGain();
@@ -140,6 +152,7 @@ export class AudioEngine {
     this.musicLevel(0.05);
     this.sfxBus.gain.value = sfx;
     this.bigBus.gain.value = sfx;
+    this.soloBus.gain.value = sfx;
     this.nearBus.gain.value = sfx;
     this.radioOut.gain.value = 0.9 * voice;
   }
@@ -330,7 +343,8 @@ export class AudioEngine {
     }
     node.connect(gain);
     const big = BIG[name];
-    const bus = near ? this.nearBus : big ? this.bigBus : this.sfxBus;
+    const solo = SOLO[name];
+    const bus = near ? this.nearBus : solo ? this.soloBus : big ? this.bigBus : this.sfxBus;
     if (pan !== 0 && c.createStereoPanner) {
       const p = c.createStereoPanner();
       p.pan.value = pan;
@@ -338,13 +352,21 @@ export class AudioEngine {
       p.connect(bus);
     } else gain.connect(bus);
     src.start();
-    if (big && g > 0.12) {
+    if (solo && !near) {
+      this.soloEnd = now + SOLO_HOLD;
+      for (const d of [this.duckGain.gain, this.bigDuck.gain]) {
+        d.cancelScheduledValues(now);
+        d.setValueAtTime(d.value, now);
+        d.linearRampToValueAtTime(Math.min(d.value, solo), now + 0.012);
+        d.setTargetAtTime(1, this.soloEnd, SOLO_TC);
+      }
+    } else if (big && g > 0.12) {
       const d = this.duckGain.gain;
       const to = Math.min(d.value, 1 - (1 - big) * Math.min(1, g / 0.5));
       d.cancelScheduledValues(now);
       d.setValueAtTime(d.value, now);
       d.linearRampToValueAtTime(to, now + 0.012);
-      d.setTargetAtTime(1, now + 0.1, 0.22);
+      d.setTargetAtTime(1, Math.max(now + 0.1, this.soloEnd), 0.22);
     }
     this.voices.push({ name, src, end: now + src.buffer.duration / src.playbackRate.value });
   }

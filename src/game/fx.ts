@@ -41,6 +41,8 @@ interface Bolt {
   g: number;
   b: number;
   px: number;
+  hold: number;
+  flk: number;
 }
 
 interface Crawl {
@@ -138,7 +140,26 @@ interface Tracer {
   b: number;
   a: number;
   px: number;
+  da?: number;
+  len?: number;
 }
+
+interface MuzzleLook {
+  life: number;
+  len: number;
+  px: number;
+  petals: number;
+  fan: number;
+  core: [number, number, number];
+  rim: [number, number, number];
+}
+
+const MUZZLE: Record<string, MuzzleLook> = {
+  hornet: { life: 0.06, len: 0.7, px: 11, petals: 2, fan: 0.9, core: [2.4, 2.0, 1.35], rim: [2.1, 1.05, 0.35] },
+  kestrel: { life: 0.05, len: 0.6, px: 10, petals: 2, fan: 0.75, core: [2.2, 1.85, 1.25], rim: [1.9, 0.95, 0.3] },
+  breaker: { life: 0.085, len: 1.0, px: 14, petals: 4, fan: 0.7, core: [2.5, 2.0, 1.3], rim: [2.2, 1.0, 0.3] },
+  lance: { life: 0.11, len: 0.85, px: 10, petals: 2, fan: 1.57, core: [1.5, 2.4, 2.6], rim: [0.45, 1.6, 2.0] },
+};
 
 interface Spark {
   x: number;
@@ -193,6 +214,8 @@ export class Fx {
   private shakeAmp = 0;
   shakeX = 0;
   shakeY = 0;
+  readonly gun = { on: false, x: 0, y: 0, z: 0, dx: 0, dy: 0, dz: 1 };
+  private flare: { look: MuzzleLook; t: number; seed: number } | null = null;
 
   constructor(private atlas: WorldAtlas) {}
 
@@ -209,6 +232,7 @@ export class Fx {
     this.scars.length = 0;
     this.fires.length = 0;
     this.shards?.clear();
+    this.flare = null;
     this.shakeT = this.shakeLife = 0;
   }
 
@@ -468,9 +492,9 @@ export class Fx {
     }
   }
 
-  bolt(ax: number, ay: number, az: number, bx: number, by: number, bz: number, o: Partial<Pick<Bolt, 'life' | 'every' | 'jag' | 'forkN' | 'r' | 'g' | 'b' | 'px'>> = {}) {
-    if (this.bolts.length > 40) this.bolts.shift();
-    const b: Bolt = { ax, ay, az, bx, by, bz, path: [], forks: [], t: 0, life: 0.25, every: 0.045, next: 0, jag: 0.12, forkN: 2, r: 0.45, g: 0.7, b: 1.6, px: 1.5, ...o };
+  bolt(ax: number, ay: number, az: number, bx: number, by: number, bz: number, o: Partial<Pick<Bolt, 'life' | 'every' | 'jag' | 'forkN' | 'r' | 'g' | 'b' | 'px' | 'hold' | 'flk'>> = {}) {
+    if (this.bolts.length > 96) this.bolts.shift();
+    const b: Bolt = { ax, ay, az, bx, by, bz, path: [], forks: [], t: 0, life: 0.25, every: 0.045, next: 0, jag: 0.12, forkN: 2, r: 0.45, g: 0.7, b: 1.6, px: 1.5, hold: 0, flk: 0.25, ...o };
     b.next = b.every;
     this.form(b);
     this.bolts.push(b);
@@ -512,6 +536,13 @@ export class Fx {
   arc(ax: number, ay: number, az: number, bx: number, by: number, bz: number, life = 0.24) {
     this.bolt(ax, ay, az, bx, by, bz, { life, every: 0.035, jag: 0.16, forkN: 1, px: 1.6, r: 0.35, g: 0.95, b: 1.5 });
     this.flash(bx, by, bz, 0.3, 0.75, 1.0, 3, 0.15);
+  }
+
+  chain(ax: number, ay: number, az: number, bx: number, by: number, bz: number) {
+    this.bolt(ax, ay, az, bx, by, bz, { life: 0.75, hold: 0.55, every: 0.05, jag: 0.12, forkN: 1, px: 2.2, r: 0.5, g: 0.9, b: 1.8, flk: 0.55 });
+    this.bolt(ax, ay, az, bx, by, bz, { life: 0.5, hold: 0.35, every: 0.04, jag: 0.17, forkN: 0, px: 0.9, r: 0.4, g: 0.8, b: 1.6, flk: 0.35 });
+    this.flash(bx, by, bz, 0.45, 0.8, 1.5, 4, 0.45);
+    this.sparks(bx, by, bz, 0, 1, 0, 10, 6);
   }
 
   crawl(x: number, y: number, z: number, rad: number, h: number, life: number, follow?: Crawl['follow']) {
@@ -656,15 +687,15 @@ export class Fx {
     }
   }
 
-  sparks(x: number, y: number, z: number, dx: number, dy: number, dz: number, n: number, speed = 7) {
+  sparks(x: number, y: number, z: number, dx: number, dy: number, dz: number, n: number, speed = 7, spread = 1.5, col?: [number, number, number]) {
     for (let i = 0; i < n; i++) {
       if (this.thrown.length > 220) this.thrown.shift();
-      const ux = dx + (Math.random() - 0.5) * 1.5;
-      const uy = dy + (Math.random() - 0.5) * 1.5 + 0.45;
-      const uz = dz + (Math.random() - 0.5) * 1.5;
+      const ux = dx + (Math.random() - 0.5) * spread;
+      const uy = dy + (Math.random() - 0.5) * spread + 0.45 * (spread / 1.5);
+      const uz = dz + (Math.random() - 0.5) * spread;
       const l = Math.hypot(ux, uy, uz) || 1;
       const s = (speed * (0.45 + Math.random() * 0.8)) / l;
-      this.thrown.push({ x, y, z, vx: ux * s, vy: uy * s, vz: uz * s, t: 0, life: 0.14 + Math.random() * 0.2 });
+      this.thrown.push({ x, y, z, vx: ux * s, vy: uy * s, vz: uz * s, t: 0, life: 0.14 + Math.random() * 0.2, col });
     }
   }
 
@@ -677,6 +708,18 @@ export class Fx {
   tracer(ax: number, ay: number, az: number, bx: number, by: number, bz: number, color: [number, number, number], life = 0.07, a = 0.9, px = 1.4) {
     if (this.tracers.length > 120) this.tracers.shift();
     this.tracers.push({ ax, ay, az, bx, by, bz, t: 0, life, r: color[0], g: color[1], b: color[2], a, px });
+  }
+
+  gunTracer(ax: number, ay: number, az: number, dx: number, dz: number, len: number, da: number, color: [number, number, number], life: number, a: number, px: number) {
+    this.tracer(ax, ay, az, ax + dx * len, ay, az + dz * len, color, life, a, px);
+    const t = this.tracers[this.tracers.length - 1];
+    t.da = da;
+    t.len = len;
+  }
+
+  muzzle(gun: string, seed: number) {
+    const look = MUZZLE[gun];
+    if (look) this.flare = { look, t: 0, seed };
   }
 
   flash(x: number, y: number, z: number, r: number, g: number, b: number, radius: number, life: number) {
@@ -712,6 +755,7 @@ export class Fx {
       if (t.t < t.life) this.tracers[n++] = t;
     }
     this.tracers.length = n;
+    if (this.flare && (this.flare.t += dt) >= this.flare.look.life) this.flare = null;
     n = 0;
     for (const f of this.flashes) {
       f.t += dt;
@@ -1021,9 +1065,41 @@ export class Fx {
       const tl = 0.028;
       r.lines.add(cam, s.x, s.y, s.z, s.x - s.vx * tl, s.y - s.vy * tl, s.z - s.vz * tl, 1.7, 1.25, 0.62 + 0.5 * k, 0.22 + 0.7 * k * k, Math.min(1, k * 1.6), 0);
     }
+    const G = this.gun;
     for (const t of this.tracers) {
+      if (t.len !== undefined && G.on && t.t < 0.1) {
+        const c = Math.cos(t.da ?? 0);
+        const sn = Math.sin(t.da ?? 0);
+        t.ax = G.x;
+        t.ay = G.y;
+        t.az = G.z;
+        t.bx = G.x + (G.dx * c + G.dz * sn) * t.len;
+        t.by = G.y + G.dy * t.len;
+        t.bz = G.z + (G.dz * c - G.dx * sn) * t.len;
+      }
       const k = 1 - t.t / t.life;
       r.lines.add(cam, t.ax, t.ay, t.az, t.bx, t.by, t.bz, t.px, t.r, t.g, t.b, t.a * k * 0.6, t.a * k);
+    }
+    const F = this.flare;
+    if (F && G.on) {
+      const L = F.look;
+      const u = F.t / L.life;
+      const fade = 1 - u * u;
+      const h = (i: number) => {
+        const v = Math.sin(F.seed * 91.7 + i * 47.3) * 43758.5453;
+        return v - Math.floor(v);
+      };
+      const len = L.len * (0.8 + 0.35 * u) * (0.85 + 0.3 * h(0));
+      for (let i = 0; i < L.petals; i++) {
+        const inner = i >= 2;
+        const ang = (i % 2 === 0 ? 1 : -1) * L.fan * (0.55 + 0.45 * h(i + 1)) * (inner ? 0.5 : 1);
+        const pl = len * (0.42 + 0.24 * h(i + 7)) * (inner ? 1.3 : 1);
+        const c = Math.cos(ang);
+        const sn = Math.sin(ang);
+        r.lines.add(cam, G.x, G.y, G.z, G.x + (G.dx * c + G.dz * sn) * pl, G.y + G.dy * pl, G.z + (G.dz * c - G.dx * sn) * pl, L.px * 0.55, L.rim[0], L.rim[1], L.rim[2], fade * 0.9, 0, L.px * 0.08);
+      }
+      r.lines.add(cam, G.x - G.dx * 0.02, G.y - G.dy * 0.02, G.z - G.dz * 0.02, G.x + G.dx * len, G.y + G.dy * len, G.z + G.dz * len, L.px, L.core[0], L.core[1], L.core[2], fade, fade * 0.25, L.px * 0.12);
+      r.lines.add(cam, G.x - G.dx * 0.04, G.y - G.dy * 0.04, G.z - G.dz * 0.04, G.x + G.dx * 0.07, G.y + G.dy * 0.07, G.z + G.dz * 0.07, L.px * 1.6, L.core[0], L.core[1], L.core[2], fade * 0.85, fade * 0.85);
     }
     for (const g of this.glitches) {
       const p = g.t / g.life;
@@ -1055,8 +1131,9 @@ export class Fx {
     };
     for (const b of this.bolts) {
       const p = b.t / b.life;
-      const flick = p < 0.12 ? 1 : Math.sin(b.t * 70 + b.ax) > -0.3 ? 1 - p * 0.6 : 0.25;
-      const k = flick * (1 - p * p);
+      const q = b.hold ? Math.max(0, (p - b.hold) / (1 - b.hold)) : p;
+      const flick = p < 0.12 ? 1 : Math.sin(b.t * 70 + b.ax) > -0.3 ? 1 - q * 0.6 : b.flk;
+      const k = flick * (1 - q * q);
       if (k <= 0.02) continue;
       seg(b.path, b.px, 1.5, 1.6, 1.8, k, b.r, b.g, b.b, 0.28 * k);
       for (const f of b.forks) seg(f, b.px * 0.65, 1.3, 1.45, 1.7, k * 0.85, b.r, b.g, b.b, 0.2 * k);

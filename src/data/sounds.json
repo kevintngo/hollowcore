@@ -1,9 +1,9 @@
 {
   "sfx": {
-    "hornet": { "n": 3, "gain": 0.949 },
-    "kestrel": { "n": 3, "gain": 0.827 },
-    "breaker": { "n": 4, "gain": 0.51 },
-    "lance": { "n": 2, "gain": 0.6 },
+    "hornet": { "n": 3, "gain": 0.794 },
+    "kestrel": { "n": 3, "gain": 0.569 },
+    "breaker": { "n": 4, "gain": 0.455 },
+    "lance": { "n": 2, "gain": 0.477 },
     "reload_mag": { "n": 1, "gain": 0.403 },
     "reload_big": { "n": 1, "gain": 0.814 },
     "reload_cell": { "n": 1, "gain": 0.259 },
@@ -11,7 +11,7 @@
     "empty": { "n": 1, "gain": 0.548 },
     "swap": { "n": 1, "gain": 0.671 },
     "hit_wall": { "n": 3, "gain": 0.66 },
-    "hit_robot": { "n": 3, "gain": 0.853 },
+    "hit_robot": { "n": 3, "gain": 0.678 },
     "warden_shot": { "n": 2, "gain": 0.464 },
     "kite_shot": { "n": 2, "gain": 0.513 },
     "ox_shot": { "n": 1, "gain": 0.849 },
@@ -68,7 +68,7 @@
     "break_glass": { "n": 3, "gain": 0.833 },
     "break_soft": { "n": 1, "gain": 0.504 },
     "od_ready": { "n": 1, "gain": 0.274 },
-    "overdrive": { "n": 1, "gain": 0.643 },
+    "overdrive": { "n": 1, "gain": 0.998 },
     "pick_power": { "n": 2, "gain": 0.345 }
   },
   "music": {

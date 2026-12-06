@@ -106,7 +106,7 @@ export class Screens {
           <span></span><span>Roll through what you cannot dodge. Nothing touches you mid-roll.</span>
           <span></span><span>Pillars stop rounds, yours and theirs. Crates and racks do too, until they break. Red drums go up.</span>
           <span>SPELLS</span><span>ARC chains lightning through a pack. FLARE sets the floor alight where it lands.</span>
-          <span></span><span>Kills fill OVERDRIVE, quick chains of kills faster. Let it go to clear every round and strike all in sight.</span>
+          <span></span><span>Kills fill OVERDRIVE, quick chains of kills faster. Let it go to clear every round and chain lightning through all in sight.</span>
           <span>THE DESCENT</span><span>Nine floors, new every descent. A sealed room opens when its waves are down.</span>
           <span></span><span>Clear the lift's room to bring it online. Floors 3, 6 and 9 hold a core guardian.</span>
           <span></span><span>Between floors, choose one implant.</span>

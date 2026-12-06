@@ -65,6 +65,8 @@ export class Player {
   swayX = 0;
   swayY = 0;
   muzzle = 0;
+  aimOff = 0;
+  aimHold = 0;
   triggerHeld = false;
   dryClick = false;
 
@@ -72,6 +74,10 @@ export class Player {
 
   imp(id: string) {
     return this.implants[id] ?? 0;
+  }
+
+  shownYaw() {
+    return this.yaw + this.aimOff * Math.min(1, this.aimHold / 0.12);
   }
 
   get speed() {
@@ -229,6 +235,7 @@ export class Player {
     this.gunT += dt;
     this.kick = Math.max(0, this.kick - dt * 6);
     this.muzzle = Math.max(0, this.muzzle - dt * 18);
+    this.aimHold = Math.max(0, this.aimHold - dt);
     const pd = Math.pow(0.0005, dt);
     this.punchP *= pd;
     this.punchY *= pd;

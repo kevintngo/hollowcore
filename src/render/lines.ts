@@ -47,7 +47,7 @@ export class Lines {
   private tmpS = new THREE.Vector3();
   private tmpN = new THREE.Vector3();
 
-  add(cam: THREE.Vector3, ax: number, ay: number, az: number, bx: number, by: number, bz: number, px: number, r: number, g: number, b: number, a: number, a2 = a) {
+  add(cam: THREE.Vector3, ax: number, ay: number, az: number, bx: number, by: number, bz: number, px: number, r: number, g: number, b: number, a: number, a2 = a, px2 = px) {
     if (this.n >= MAX) return;
     const A = this.tmpA.set(ax, ay, az);
     const B = this.tmpB.set(bx, by, bz);
@@ -56,7 +56,7 @@ export class Lines {
     const mid = this.tmpS.addVectors(A, B).multiplyScalar(0.5).sub(cam);
     const S = this.tmpN.crossVectors(D, mid).normalize();
     const wa = Math.max(0.0015, A.distanceTo(cam) * this.pxScale * px) * 0.5;
-    const wb = Math.max(0.0015, B.distanceTo(cam) * this.pxScale * px) * 0.5;
+    const wb = Math.max(0.0015, B.distanceTo(cam) * this.pxScale * px2) * 0.5;
     const i = this.n++;
     const p = this.pos;
     const o = i * 12;

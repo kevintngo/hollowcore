@@ -30,7 +30,11 @@ void main() {
 #else
   vCol = vec4(color, 1.0);
 #endif
-  gl_Position = projectionMatrix * viewMatrix * wp;
+  vec4 vp = viewMatrix * wp;
+#ifdef INK
+  vp.xyz *= 1.0 + step(0.92, vCol.a) * step(vCol.a, 0.98) * 0.035 / max(0.1, -vp.z);
+#endif
+  gl_Position = projectionMatrix * vp;
 }
 `;
 

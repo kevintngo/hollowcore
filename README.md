@@ -14,7 +14,7 @@ Rolling makes you untouchable for a moment, so when you can't get out of the way
 
 - **ARC** (4.5 s to recharge): lightning from Rin's gun to the foe she aims at and on to four more near it, stunning each.
 - **FLARE** (7 s): lobbed where she aims; it bursts in fire and leaves the floor burning.
-- **OVERDRIVE**: kills fill the gauge, chains of kills faster. Let it go and it wipes every round in flight and calls lightning down on every foe in sight.
+- **OVERDRIVE**: kills fill the gauge, chains of kills faster. Let it go and it wipes every round in flight and sends a chain of lightning leaping from Rin through every foe in sight.
 - **Kills chain**: a kill within a few seconds of the last adds to the chain and the score. Heavy foes go up when they die and can take their neighbours with them; red fuel drums go up when broken.
 - **Power-ups**: champions, elites and the odd foe drop a gem for twelve seconds of RAPID FIRE, SPREAD SHOT, VOLT ROUNDS (rounds arc to the next foe) or BLAZE ROUNDS (rounds burst in flame).
 - **Rooms differ**: a lockdown may come as a SWARM, a BLITZ against the clock (beat it for a bonus), a STORM CELL calling lightning down on everyone, or a CHAMPION, one foe three times as tough. The Matriarch has a storm, a quake that breaks the floor and a pyre of fire lines on top of her rings and beams.

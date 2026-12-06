@@ -129,6 +129,7 @@ export interface BlastOpts {
 }
 
 const rayHit: RayHit = { t: 0, x: 0, y: 0, z: 0, nx: 0, ny: 0, nz: 0, what: 'none' };
+const _mu = { x: 0, y: 0, z: 0 };
 const VIEWS = ['front', 'front34', 'side', 'back34', 'back'];
 
 function standFrame(a: Anim): number {
@@ -722,17 +723,28 @@ export class Game implements FoeWorld {
     this.sfx(def.sound, undefined, undefined, 1);
     const dir = { x: 0, y: 0, z: 0 };
     this.aimDir(assist, dir);
-    const fx = -Math.sin(p.yaw);
-    const fz = -Math.cos(p.yaw);
-    const rx = Math.cos(p.yaw);
-    const rz = -Math.sin(p.yaw);
     const td = !!this.td;
-    const mu = this.td?.muzzle;
-    const mx = mu ? mu.x : p.x + fx * (td ? 0.8 : 0.55) + rx * (td ? 0 : 0.2);
-    const my = mu ? mu.y : td ? TD_GUN_Y + 0.25 : EYE - 0.2 + Math.sin(p.pitch) * 0.5;
-    const mz = mu ? mu.z : p.z + fz * (td ? 0.8 : 0.55) + rz * (td ? 0 : 0.2);
+    if (td) {
+      p.aimOff = wrapAngle(Math.atan2(-dir.x, -dir.z) - p.yaw);
+      p.aimHold = 0.35;
+    }
+    const yaw = td ? p.shownYaw() : p.yaw;
+    const fx = -Math.sin(yaw);
+    const fz = -Math.cos(yaw);
+    const rx = Math.cos(yaw);
+    const rz = -Math.sin(yaw);
+    const mu = this.td ? this.td.muzzleAt(g, p.x, p.z, yaw, 0, _mu) : null;
+    const mx = mu ? mu.x : p.x + fx * 0.55 + rx * 0.2;
+    const my = mu ? mu.y : EYE - 0.2 + Math.sin(p.pitch) * 0.5;
+    const mz = mu ? mu.z : p.z + fz * 0.55 + rz * 0.2;
     if (g === 'lance') this.fx.flash(mx, my, mz, 0.5, 1.6, 1.7, 7, 0.12);
     else this.fx.flash(mx, my, mz, 1.8, 1.05, 0.45, g === 'breaker' ? 8 : 6, 0.06);
+    if (td) {
+      this.fx.muzzle(g, this.stats.shots * 0.618);
+      if (g === 'lance') this.fx.sparks(mx, my, mz, fx, 0, fz, 3, 5, 1.0, [0.6, 1.7, 1.9]);
+      else if (g === 'breaker') this.fx.sparks(mx, my, mz, fx, 0, fz, 5, 7, 1.2);
+      else if (g === 'hornet' || this.stats.shots % 2 === 0) this.fx.sparks(mx, my, mz, fx, 0, fz, g === 'hornet' ? 2 : 1, 5, 0.9);
+    }
     if (g === 'breaker') this.ejectT = 0.32;
     else if (g !== 'lance') this.eject(false);
     const dmgK = 1 + 0.18 * p.imp('target');
@@ -790,13 +802,17 @@ export class Game implements FoeWorld {
 
   private eject(shell: boolean) {
     const p = this.player;
-    const fx = -Math.sin(p.yaw);
-    const fz = -Math.cos(p.yaw);
-    const mu = this.td?.muzzle;
-    const td = !!this.td;
-    const x = mu ? mu.x - fx * 0.3 : p.x + fx * (td ? 0.5 : 0.35) + Math.cos(p.yaw) * (td ? 0 : 0.2);
-    const y = mu ? mu.y + 0.05 : td ? TD_GUN_Y + 0.25 : EYE - 0.25;
-    const z = mu ? mu.z - fz * 0.3 : p.z + fz * (td ? 0.5 : 0.35) - Math.sin(p.yaw) * (td ? 0 : 0.2);
+    const yaw = this.td ? p.shownYaw() : p.yaw;
+    const fx = -Math.sin(yaw);
+    const fz = -Math.cos(yaw);
+    if (this.td) {
+      const o = this.td.muzzleAt(p.gun, p.x, p.z, yaw, 1, _mu);
+      this.fx.casing(o.x + Math.cos(yaw) * 0.06, o.y + 0.04, o.z - Math.sin(yaw) * 0.06, fx, fz, shell);
+      return;
+    }
+    const x = p.x + fx * 0.35 + Math.cos(yaw) * 0.2;
+    const y = EYE - 0.25;
+    const z = p.z + fz * 0.35 - Math.sin(yaw) * 0.2;
     this.fx.casing(x, y, z, fx, fz, shell);
   }
 
@@ -874,9 +890,10 @@ export class Game implements FoeWorld {
         this.onKill(f);
       }
       if (pellet === 0 && this.boost && this.boostHitT <= 0) this.boostHit(f, hx, hy, hz, d);
-      this.fx.sparks(hx - dx * 0.25, hy, hz - dz * 0.25, -dx, -dy, -dz, pellet < 3 ? 4 : 1, g === 'breaker' ? 6 : 7.5);
-      if (pellet === 0 || (pierce && i > 0)) this.fx.flash(hx - dx * 0.45, hy, hz - dz * 0.45, 1.3, 1.0, 0.7, 2.4, 0.07);
-      if (pellet < 3 || Math.random() < 0.3) this.fx.spawn('fx_zap', hx - dx * 0.2, hy, hz - dz * 0.2, { scale: 0.55 + Math.random() * 0.3, rate: 1 + Math.random() * 0.3 });
+      const vy = this.td ? my : hy;
+      this.fx.sparks(hx - dx * 0.25, vy, hz - dz * 0.25, -dx, -dy, -dz, pellet < 3 ? 4 : 1, g === 'breaker' ? 6 : 7.5);
+      if (pellet === 0 || (pierce && i > 0)) this.fx.flash(hx - dx * 0.45, vy, hz - dz * 0.45, 1.3, 1.0, 0.7, 2.4, 0.07);
+      if (pellet < 3 || Math.random() < 0.3) this.fx.spawn('fx_zap', hx - dx * 0.2, vy, hz - dz * 0.2, { scale: 0.55 + Math.random() * 0.3, rate: 1 + Math.random() * 0.3 });
       if (this.hitSoundT <= 0) {
         this.hitSoundT = 0.05;
         this.sfx(f.kind === 'matriarch' ? 'boss_hit' : 'hit_robot', hx, hz, 0.7);
@@ -886,7 +903,7 @@ export class Game implements FoeWorld {
     if (!struck || pierce) {
       if (hit.what !== 'none') {
         if (pellet < 4 || Math.random() < 0.35) {
-          this.fx.spawn('fx_spark', hit.x + hit.nx * 0.06, hit.y + hit.ny * 0.06, hit.z + hit.nz * 0.06, { scale: 0.45 + Math.random() * 0.25, rate: 1 + Math.random() * 0.4 });
+          this.fx.spawn('fx_spark', hit.x + hit.nx * 0.06, (this.td ? my : hit.y) + hit.ny * 0.06, hit.z + hit.nz * 0.06, { scale: 0.45 + Math.random() * 0.25, rate: 1 + Math.random() * 0.4 });
         }
         if (pellet === 0 && Math.random() < 0.6) this.sfx('hit_wall', hit.x, hit.z, 0.5);
         if (hit.what !== 'ceil' && pellet < 2 && Math.random() < (g === 'kestrel' ? 0.5 : 1)) this.fx.chips(hit.x, hit.y, hit.z, hit.nx, hit.ny, hit.nz, hit.what);
@@ -900,12 +917,19 @@ export class Game implements FoeWorld {
     const ex = ox + dx * tEnd;
     const ey = oy + dy * tEnd;
     const ez = oz + dz * tEnd;
-    if (g === 'lance') {
+    if (this.td) {
+      const len = tEnd - ((mx - ox) * dx + (mz - oz) * dz);
+      const hd = Math.hypot(dx, dz) || 1;
+      const da = wrapAngle(Math.atan2(-dx, -dz) - this.player.shownYaw());
+      if (g === 'lance') {
+        if (len > 0.25) this.fx.gunTracer(mx, my, mz, dx / hd, dz / hd, len, da, col, 0.42, 1.0, 2.2);
+        this.fx.flash(ex, my, ez, 0.4, 1.2, 1.3, 5, 0.25);
+      } else if (len > 0.25 && pellet < 6) this.fx.gunTracer(mx, my, mz, dx / hd, dz / hd, len, da, col, 0.08, 0.8, 2.0);
+    } else if (g === 'lance') {
       this.fx.tracer(mx, my, mz, ex, ey, ez, col, 0.42, 1.0, 2.2);
       this.fx.flash(ex, ey, ez, 0.4, 1.2, 1.3, 5, 0.25);
-    } else if (!(this.td && tEnd < (mx - ox) * dx + (mz - oz) * dz + 0.25) && pellet < 6 && (this.td || Math.random() < (g === 'kestrel' ? 0.55 : 0.9))) {
-      const s = this.td ? 0 : 1.2;
-      this.fx.tracer(mx + dx * s, my + dy * s, mz + dz * s, ex, ey, ez, col, this.td ? 0.08 : 0.06, 0.8, this.td ? 2.0 : 1.2);
+    } else if (pellet < 6 && Math.random() < (g === 'kestrel' ? 0.55 : 0.9)) {
+      this.fx.tracer(mx + dx * 1.2, my + dy * 1.2, mz + dz * 1.2, ex, ey, ez, col, 0.06, 0.8, 1.2);
     }
     return { hit: struck, kill: killed };
   }
@@ -1080,9 +1104,8 @@ export class Game implements FoeWorld {
 
   private muzzlePoint() {
     const p = this.player;
-    const mu = this.td?.muzzle;
-    if (mu) return { x: mu.x, y: mu.y, z: mu.z };
-    return { x: p.x - Math.sin(p.yaw) * 0.7, y: this.td ? TD_GUN_Y + 0.25 : EYE - 0.25, z: p.z - Math.cos(p.yaw) * 0.7 };
+    if (this.td) return this.td.muzzleAt(p.gun, p.x, p.z, p.shownYaw(), 0, { x: 0, y: 0, z: 0 });
+    return { x: p.x - Math.sin(p.yaw) * 0.7, y: EYE - 0.25, z: p.z - Math.cos(p.yaw) * 0.7 };
   }
 
   private castArc() {
@@ -1182,25 +1205,56 @@ export class Game implements FoeWorld {
     this.od = 0;
     const p = this.player;
     p.ghostT = Math.max(p.ghostT, 1.8);
-    this.whiteFlash = 0.3;
+    this.whiteFlash = 0.12;
     this.sfx('overdrive', undefined, undefined, 1);
     this.events.push({ type: 'banner', title: 'OVERDRIVE', tone: 'ok' });
     for (const b of this.bullets.list) this.fx.sparks(b.x, b.y, b.z, 0, 1, 0, 2, 4);
     this.bullets.clear();
     this.fx.crawl(p.x, 0.05, p.z, 0.45, 1.7, 1.0, { get x() { return p.x; }, get z() { return p.z; }, alive: true });
-    const tg = this.foes.filter((f) => f.alive && f.state !== 'spawn' && this.inView(f.x, f.z) && Math.hypot(f.x - p.x, f.z - p.z) < 26);
-    tg.sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z));
-    tg.forEach((f, i) =>
-      this.later(0.15 + i * 0.07, () => {
-        if (f.alive) this.strike(f.x, f.z, 0, f.kind === 'matriarch' ? 260 : 170, true);
-      }),
-    );
-    for (let i = 0; i < 5; i++) {
-      const a = Math.random() * Math.PI * 2;
-      const d = 2.5 + Math.random() * 4.5;
-      const x = p.x + Math.cos(a) * d;
-      const z = p.z + Math.sin(a) * d;
-      if (this.level.free(x, z, 0.2)) this.later(0.1 + i * 0.12, () => this.strike(x, z, 0, 170));
+    const mu = this.muzzlePoint();
+    this.fx.flash(mu.x, mu.y, mu.z, 0.5, 0.9, 1.6, 5, 0.35);
+    const left = this.foes.filter((f) => f.alive && f.state !== 'spawn' && this.inView(f.x, f.z) && Math.hypot(f.x - p.x, f.z - p.z) < 26);
+    let from: Foe | null = null;
+    let cx = p.x;
+    let cz = p.z;
+    let t = 0.04;
+    while (left.length) {
+      let bi = -1;
+      let bd = Infinity;
+      for (let i = 0; i < left.length; i++) {
+        const d = Math.hypot(left[i].x - cx, left[i].z - cz);
+        if (d < bd && this.level.los(cx, TD_GUN_Y, cz, left[i].x, TD_GUN_Y, left[i].z)) {
+          bd = d;
+          bi = i;
+        }
+      }
+      if (bi < 0) {
+        if (!from) break;
+        from = null;
+        cx = p.x;
+        cz = p.z;
+        continue;
+      }
+      const f = left.splice(bi, 1)[0];
+      const src = from;
+      this.later(t, () => this.zap(src, f));
+      from = f;
+      cx = f.x;
+      cz = f.z;
+      t += 0.045;
+    }
+  }
+
+  private zap(src: Foe | null, f: Foe) {
+    const a = src ? { x: src.x, y: src.cy, z: src.z } : this.muzzlePoint();
+    this.fx.chain(a.x, a.y, a.z, f.x, f.cy, f.z);
+    this.sfxGap('arc', f.x, f.z, 0.4, 0.12);
+    if (!f.alive) return;
+    const l = Math.hypot(f.x - a.x, f.z - a.z) || 1;
+    if (f.damage(this, f.kind === 'matriarch' ? 260 : 170, (f.x - a.x) / l, (f.z - a.z) / l)) this.onKill(f, true);
+    else {
+      f.stun(0.9);
+      this.fx.crawl(f.x, Math.max(0, f.cy - f.def.half), f.z, f.radius * 1.1, f.def.half * 2, 0.9, f);
     }
   }
 

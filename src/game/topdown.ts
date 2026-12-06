@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { type Actor, reach, setWorldQuat } from '../render/cast';
 import type { FrameView, Renderer } from '../render/renderer';
 import type { Anim, Frame } from '../render/sprites';
+import { GUN_ORDER, type GunId } from '../data/defs';
 import { type Foe, STRIDE, tierOf } from './foes';
 import type { Game } from './game';
 import { poseMore } from './pose_more';
@@ -13,16 +14,31 @@ export const TD_COVER = 1.9;
 export const TD_REACH = 0.62;
 export const TD_SHOT_K = 0.72;
 
+const HOLD: Record<GunId, { r: V3; s: V3; m: V3; port: number; twist: number; pr: V3; pl: V3 }> = {
+  hornet: { r: [-0.04, 1.19, 0.36], s: [0.06, -0.035, -0.005], m: [0, 0.0757, 0.2718], port: 0.157, twist: -0.12, pr: [-0.5, -0.85, 0], pl: [0.5, -0.85, 0] },
+  kestrel: { r: [-0.09, 1.1, 0.12], s: [0.0438, -0.0535, 0.1645], m: [0, 0.0925, 0.5687], port: 0.369, twist: -0.55, pr: [-0.6, -0.6, -0.5], pl: [0.6, -0.8, 0] },
+  breaker: { r: [-0.1, 1.06, 0.08], s: [0.0816, 0.056, 0.266], m: [0, 0.1, 0.56], port: 0.426, twist: -0.55, pr: [-0.6, -0.6, -0.5], pl: [0.7, -0.7, 0] },
+  lance: { r: [-0.1, 1.14, 0.12], s: [0, 0.0064, 0.1812], m: [0, 0.0864, 0.6772], port: 0.4, twist: -0.5, pr: [-0.6, -0.6, -0.5], pl: [0.6, -0.8, 0] },
+};
+
 const openFloor = () => true;
 const _pc = new THREE.Vector3();
 const _p = new THREE.Vector3();
 const _pole = new THREE.Vector3();
+const _qp = new THREE.Quaternion();
+const _qg = new THREE.Quaternion();
 const _q = new THREE.Vector3();
 const _m = new THREE.Vector3();
 const _qi = new THREE.Quaternion();
 const _qr = new THREE.Quaternion();
-const RUN_CYCLE = 2.4;
-const RUN_SWING = 0.48;
+const RUN_STRIDE = 2.8;
+const WALK_STRIDE = 1.3;
+const _qf = new THREE.Quaternion();
+const _feet: V3[] = [
+  [0, 0, 0],
+  [0, 0, 0],
+];
+const _tilt = [0, 0];
 
 function at(a: Actor, x: number, y: number, z: number) {
   return new THREE.Vector3(x, y, z).applyMatrix4(a.group.matrixWorld);
@@ -39,6 +55,52 @@ function stance(a: Actor, sink: number, l: [number, number, number], r: [number,
   for (const [sd, f, turn] of [['L', l, turnL], ['R', r, turnR]] as const) {
     reach(a, 'thigh_' + sd, 'shin_' + sd, 'foot_' + sd, at(a, f[0], f[1], f[2]), pole(a, sd === 'L' ? 0.25 : -0.25, 0, 1));
     setWorldQuat(a.bone['foot_' + sd], new THREE.Quaternion().setFromAxisAngle(_p.set(0, 1, 0), turn).premultiply(q));
+  }
+}
+
+const SW_T = [0, 0.22, 0.45, 0.7, 0.88, 1];
+const SW_Z = [-0.5, -0.62, -0.34, 0.38, 0.56, 0.5];
+const SW_Y = [0.09, 0.3, 0.38, 0.12, 0.06, 0];
+
+function spline(P: number[], t: number, m0: number, m1: number) {
+  let i = 0;
+  while (i < SW_T.length - 2 && t > SW_T[i + 1]) i++;
+  const h = SW_T[i + 1] - SW_T[i];
+  const u = (t - SW_T[i]) / h;
+  const n = SW_T.length - 1;
+  const tan = (j: number) => (j === 0 ? m0 : j === n ? m1 : (P[j + 1] - P[j - 1]) / (SW_T[j + 1] - SW_T[j - 1]));
+  const u2 = u * u;
+  const u3 = u2 * u;
+  return (2 * u3 - 3 * u2 + 1) * P[i] + (u3 - 2 * u2 + u) * tan(i) * h + (-2 * u3 + 3 * u2) * P[i + 1] + (u3 - u2) * tan(i + 1) * h;
+}
+
+function runFoot(u: number, beta: number, D: number, H: number): V3 {
+  if (u < beta) {
+    const t = u / beta;
+    const p = t < 0.55 ? lerp(-0.2, 0, t / 0.55) : lerp(0, 0.65, (t - 0.55) / 0.45);
+    return [D * (0.5 - t), p > 0 ? 0.14 * Math.sin(p) : 0, p];
+  }
+  const t = (u - beta) / (1 - beta);
+  const v = (-0.5 * (1 - beta)) / beta;
+  const z = D * spline(SW_Z, t, v, v);
+  const y = (H / 0.38) * spline(SW_Y, t, 1, -0.3);
+  const p = t < 0.3 ? lerp(0.65, 1.2, t / 0.3) : lerp(1.2, -0.2, ease((t - 0.3) / 0.6));
+  return [z, Math.max(0, y), p];
+}
+
+function runLegs(a: Actor, sink: number, feet: V3[], turnL: number, turnR: number, tilt: number[], hy: number) {
+  a.bone.hips.position.y -= sink;
+  a.group.updateMatrixWorld(true);
+  const q = a.group.quaternion;
+  const c = Math.cos(hy);
+  const s = Math.sin(hy);
+  for (let i = 0; i < 2; i++) {
+    const sd = i === 0 ? 'L' : 'R';
+    const f = feet[i];
+    const px = i === 0 ? 0.25 : -0.25;
+    reach(a, 'thigh_' + sd, 'shin_' + sd, 'foot_' + sd, at(a, f[0], f[1], f[2]), pole(a, px * c + s, 0, -px * s + c));
+    _qb.setFromAxisAngle(AY, i === 0 ? turnL : turnR).premultiply(q).multiply(_qf.setFromAxisAngle(AX, tilt[i]));
+    setWorldQuat(a.bone['foot_' + sd], _qb);
   }
 }
 
@@ -259,6 +321,14 @@ export class TopDown {
   canvas: HTMLCanvasElement | null = null;
   private runPh = 0;
   private runK = 0;
+  private hipYaw = 0;
+  private backRun = false;
+  private mvx = 0;
+  private mvz = 1;
+  private dt = 0;
+  private gun: GunId = 'hornet';
+  private low = 0;
+  private kickK = 0;
   private lastX = 0;
   private lastZ = 0;
   private lastT = -1;
@@ -380,17 +450,35 @@ export class TopDown {
       this.lastZ = p.z;
       this.lastT = g.time;
       this.runK += (Math.min(1, sp / 5.5) - this.runK) * Math.min(1, dt * 10);
-      if (p.dashT <= 0) this.runPh = (this.runPh + (moved < 3 ? moved : 0) / RUN_CYCLE) % 1;
+      this.dt = dt;
+      if (p.dashT <= 0) this.runPh = (this.runPh + (moved < 3 ? moved : 0) / lerp(WALK_STRIDE, RUN_STRIDE, this.runK)) % 1;
       const a = r.cast.take('rin');
       const roll = p.alive ? p.rollU : -1;
       a.group.position.set(p.x, 0, p.z);
-      a.group.rotation.set(0, (roll >= 0 ? Math.atan2(-p.dashX, -p.dashZ) : p.yaw) + Math.PI, 0);
+      a.group.rotation.set(0, (roll >= 0 ? Math.atan2(-p.dashX, -p.dashZ) : p.shownYaw()) + Math.PI, 0);
       a.group.scale.setScalar(this.modelScale);
       a.paint.uniforms.uFlash.value = p.hurtT > 0.8 ? 0.45 : 0;
+      for (const k of GUN_ORDER) a.bone[k]?.scale.setScalar(k === p.gun ? 1 : 0);
       a.group.updateMatrixWorld(true);
+      const vp = p.viewPose();
+      this.gun = p.gun;
+      this.low = vp.set === 'reload' ? 0.6 : vp.dip;
+      this.kickK = p.kick;
       if (!p.alive) this.poseFallen(a, g.mode === 'dead' ? g.modeT : 1);
       else if (roll >= 0) this.poseRoll(a, roll);
-      else this.poseRin(a, p.vx, p.vz, false);
+      else this.poseRin(a, p.vx, p.vz);
+      const G = g.fx.gun;
+      G.on = p.alive && !!this.muzzle;
+      if (G.on && this.muzzle) {
+        a.bone[p.gun].getWorldQuaternion(_qg);
+        _d.set(0, 0, 1).applyQuaternion(_qg);
+        G.x = this.muzzle.x;
+        G.y = this.muzzle.y;
+        G.z = this.muzzle.z;
+        G.dx = _d.x;
+        G.dy = _d.y;
+        G.dz = _d.z;
+      }
       r.shadows.add(p.x, p.z, 0.8, 0.72);
       return;
     }
@@ -403,29 +491,80 @@ export class TopDown {
     r.shadows.add(p.x, p.z, 1.0, 0.72);
   }
 
-  private poseRin(a: Actor, vx = 0, vz = 0, dash = false) {
+  private poseRin(a: Actor, vx = 0, vz = 0) {
     const B = a.bone;
     const k = this.runK;
     const sp = Math.hypot(vx, vz);
-    _m.set(sp > 0.05 ? vx / sp : 0, 0, sp > 0.05 ? vz / sp : 0).applyQuaternion(_qi.copy(a.group.quaternion).invert());
-    const ph = this.runPh * Math.PI * 2;
-    const A = RUN_SWING * k;
-    const lift = 0.15 * k;
-    const sL = Math.sin(ph);
-    const foot = (bx: number, bz: number, s: number, up: number): [number, number, number] => [bx + _m.x * A * s, 0.085 + up, bz + _m.z * A * s];
-    const l = foot(0.11 - 0.02 * k, 0.15 * (1 - k), sL, lift * Math.max(0, Math.cos(ph)));
-    const rr = foot(-0.11 + 0.02 * k, -0.17 * (1 - k), -sL, lift * Math.max(0, -Math.cos(ph)));
-    const sink = 0.045 + k * 0.03 * Math.abs(Math.cos(ph)) + (dash ? 0.16 : 0);
-    stance(a, sink, l, rr, 0.15 * (1 - k), -0.45 * (1 - k));
-    B.chest.rotation.set(0.07 + k * 0.08 + (dash ? 0.35 : 0), 0, 0);
-    B.head.rotation.set(0.1 - (dash ? 0.25 : 0), 0, 0);
+    if (sp > 0.3) {
+      this.mvx = vx / sp;
+      this.mvz = vz / sp;
+    }
+    _m.set(this.mvx, 0, this.mvz).applyQuaternion(_qi.copy(a.group.quaternion).invert());
+    const ang = Math.atan2(_m.x, _m.z);
+    if (Math.cos(ang) < -0.4) this.backRun = true;
+    else if (Math.cos(ang) > -0.2) this.backRun = false;
+    const want = k * 0.8 * THREE.MathUtils.clamp(this.backRun ? wrap(ang + Math.PI) : ang, -1.2, 1.2);
+    this.hipYaw += (want - this.hipYaw) * Math.min(1, this.dt * 9);
+    const hy = this.hipYaw;
+    const fwd = THREE.MathUtils.clamp(Math.cos(ang - hy) * 2, -1, 1);
+    const beta = lerp(0.56, 0.26, k);
+    const D = (beta * lerp(WALK_STRIDE, RUN_STRIDE, k)) / a.group.scale.x;
+    const H = lerp(0.08, 0.38, k) * (fwd < 0 ? 0.6 : 1);
+    const ch = Math.cos(hy);
+    const sh = Math.sin(hy);
+    const ph = this.runPh;
+    for (let i = 0; i < 2; i++) {
+      const side = i === 0 ? 1 : -1;
+      const [fz, fy, fp] = runFoot((ph + i * 0.5) % 1, beta, D, H);
+      const w = side * (0.11 - 0.03 * k);
+      const f = _feet[i];
+      f[0] = lerp(side * 0.11, w * ch + _m.x * fz, k);
+      f[1] = 0.085 + fy * k;
+      f[2] = lerp(i === 0 ? 0.15 : -0.17, -w * sh + _m.z * fz, k);
+      _tilt[i] = fp * k * (fwd < 0 ? -0.5 : 1);
+    }
+    const sink = 0.045 + k * (0.012 + 0.035 * (0.5 + 0.5 * Math.cos(4 * Math.PI * (ph - beta / 2))));
+    const swing = -0.13 * k * fwd * Math.cos(2 * Math.PI * ph);
+    B.hips.rotation.y = hy + swing;
+    runLegs(a, sink, _feet, lerp(0.15, hy, k), lerp(-0.45, hy, k), _tilt, hy);
+    const tw = HOLD[this.gun].twist * (1 - this.low * 0.5);
+    const lean = 0.07 + k * 0.11 * fwd;
+    B.chest.rotation.set(lean, tw - hy - swing, 0);
+    B.head.rotation.set(0.1 - lean * 0.5, -tw * 0.8, 0);
     a.group.updateMatrixWorld(true);
-    const q = a.group.quaternion;
-    reach(a, 'upperarm_R', 'forearm_R', 'hand_R', at(a, -0.03, 1.25, 0.4), pole(a, -0.7, -0.7, 0));
-    setWorldQuat(B.hand_R, q);
-    reach(a, 'upperarm_L', 'forearm_L', 'hand_L', at(a, 0.015, 1.23, 0.385), pole(a, 0.7, -0.7, 0));
-    setWorldQuat(B.hand_L, q);
-    this.muzzle = B.gun.localToWorld((this.muzzle ?? new THREE.Vector3()).set(0, 0.046, 0.205));
+    this.arms(a, sink - 0.045);
+  }
+
+  private arms(a: Actor, bob = 0) {
+    const B = a.bone;
+    const h = HOLD[this.gun];
+    const low = this.low;
+    const pitch = low * 0.9;
+    const cp = Math.cos(pitch);
+    const sp = Math.sin(pitch);
+    const rx = h.r[0];
+    const ry = h.r[1] - low * 0.2 + this.kickK * 0.012 - bob * 0.9;
+    const rz = h.r[2] - low * 0.06 - this.kickK * 0.03;
+    const [ox, oy, oz] = h.s;
+    _qp.copy(a.group.quaternion).multiply(_qr.setFromAxisAngle(AX, pitch));
+    reach(a, 'upperarm_R', 'forearm_R', 'hand_R', at(a, rx, ry, rz), pole(a, h.pr[0], h.pr[1], h.pr[2]));
+    setWorldQuat(B.hand_R, _qp);
+    reach(a, 'upperarm_L', 'forearm_L', 'hand_L', at(a, rx + ox, ry + oy * cp - oz * sp, rz + oy * sp + oz * cp), pole(a, h.pl[0], h.pl[1], h.pl[2]));
+    setWorldQuat(B.hand_L, _qp);
+    this.muzzle = B[this.gun].localToWorld((this.muzzle ?? new THREE.Vector3()).set(h.m[0], h.m[1], h.m[2]));
+  }
+
+  muzzleAt(gun: GunId, x: number, z: number, yaw: number, back: number, out: { x: number; y: number; z: number }) {
+    const h = HOLD[gun];
+    const s = this.modelScale;
+    const lx = (h.r[0] + h.m[0]) * s;
+    const lz = (h.r[2] + h.m[2] - back * h.port) * s;
+    const c = -Math.cos(yaw);
+    const sn = -Math.sin(yaw);
+    out.x = x + lx * c + lz * sn;
+    out.y = (h.r[1] + h.m[1]) * s;
+    out.z = z - lx * sn + lz * c;
+    return out;
   }
 
   private poseRoll(a: Actor, u: number) {
@@ -450,7 +589,8 @@ export class TopDown {
     a.group.position.x -= _m.x;
     a.group.position.z -= _m.z;
     a.group.updateMatrixWorld(true);
-    this.muzzle = B.gun.localToWorld((this.muzzle ?? new THREE.Vector3()).set(0, 0.046, 0.205));
+    const m = HOLD[this.gun].m;
+    this.muzzle = B[this.gun].localToWorld((this.muzzle ?? new THREE.Vector3()).set(m[0], m[1], m[2]));
   }
 
   private poseFallen(a: Actor, t: number) {
