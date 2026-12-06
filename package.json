@@ -3,6 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "description": "A 90s anime sci-fi dungeon shooter for the browser.",
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "dev": "vite",

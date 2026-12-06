@@ -30,3 +30,7 @@ npm run dev
 Then open the address Vite prints. `npm run build` writes a static site to `dist/` that any web host can serve.
 
 Built with three.js (WebGL2), TypeScript and Vite.
+
+## License
+
+MIT, see [LICENSE](LICENSE). Third-party code and fonts keep their own licenses, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
