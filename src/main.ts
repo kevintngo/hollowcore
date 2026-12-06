@@ -37,7 +37,7 @@ import { Hud } from './ui/hud';
 import { Screens } from './ui/screens';
 
 const params = new URLSearchParams(location.search);
-const CAST_MODELS = ['rin', 'warden', 'skitter', 'kite', 'doll', 'spindle', 'ox', 'matriarch', 'sentry', 'bulwark', 'mortar', 'gnat', 'lancer'];
+const CAST_MODELS = ['rin', 'warden', 'skitter', 'kite', 'doll', 'spindle', 'ox', 'matriarch', 'sentry', 'bulwark', 'mortar', 'gnat', 'lancer', 'tick', 'ram', 'auger', 'brood'];
 const PICKUP_MODELS = ['health', 'healthBig', 'armor', 'armorBig', 'ammoBullets', 'ammoShells', 'ammoCells', 'wKestrel', 'wBreaker', 'wLance'].map((k) => 'pk_' + k);
 const DEBUG = params.has('debug');
 const TOPDOWN = !params.has('fps');
@@ -192,6 +192,7 @@ async function boot() {
     document.body.classList.add('topdown');
   } else renderer.setSpritePages(atlas.pages);
   hud = new Hud(faces);
+  layout();
   hud.onReload = () => input.queue('KeyR');
   hud.onGun = (i) => input.queue('Digit' + (i + 1));
   hud.onPause = () => pause();
@@ -304,9 +305,7 @@ function goFullscreen() {
   if (input.device !== 'touch') return;
   const el = document.documentElement;
   if (document.fullscreenElement || !el.requestFullscreen) return;
-  el.requestFullscreen({ navigationUI: 'hide' })
-    .then(() => (screen.orientation as unknown as { lock?: (o: string) => Promise<void> }).lock?.('landscape'))
-    .catch(() => {});
+  el.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
 }
 
 screens.onSound = (n) => audio.play(n, undefined, undefined, 0.6);
@@ -362,9 +361,19 @@ if (DEBUG && params.has('touch')) input.device = 'touch';
 hudTouch();
 
 function hudTouch() {
-  const set = () => document.body.classList.toggle('touch', input.device === 'touch');
+  const set = () => {
+    document.body.classList.toggle('touch', input.device === 'touch');
+    layout();
+  };
   set();
   input.onAny = set;
+}
+
+function layout() {
+  const up = input.device === 'touch' && window.innerHeight > window.innerWidth;
+  document.body.classList.toggle('upright', up);
+  input.setUpright(up);
+  hud?.setUpright(up);
 }
 
 type Rumbler = { playEffect?: (type: string, o: object) => Promise<unknown> };
@@ -446,10 +455,7 @@ function tick(dt: number, raw: number) {
   screens.poll(dt);
   if (state === 'play' || state === 'over' || state === 'implant') radio.update(dt);
   const g = game;
-  const portrait = input.device === 'touch' && window.innerHeight > window.innerWidth * 1.05;
-  const wantRotate = state === 'play' && portrait && !screens.rotateDismissed;
-  if (wantRotate !== screens.rotating) screens.rotate(wantRotate);
-  if (!g || state !== 'play' || screens.rotating) {
+  if (!g || state !== 'play') {
     if (g && (state === 'pause' || state === 'implant' || state === 'over') && !paintedPause) {
       paintedPause = true;
       draw(g);
@@ -546,9 +552,14 @@ audio.occluded = (x, z) => {
 };
 
 window.addEventListener('resize', () => {
+  layout();
   renderer.resize();
   paintedPause = false;
 });
+new ResizeObserver(() => {
+  renderer.resize();
+  paintedPause = false;
+}).observe(canvas);
 document.addEventListener('visibilitychange', () => {
   if (DEBUG) return;
   if (document.hidden) {

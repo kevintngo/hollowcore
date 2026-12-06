@@ -5,6 +5,7 @@ import type { Anim, Frame } from '../render/sprites';
 import { GUN_ORDER, type GunId } from '../data/defs';
 import { type Foe, STRIDE, tierOf } from './foes';
 import type { Game } from './game';
+import { poseExtra } from './pose_extra';
 import { poseMore } from './pose_more';
 import { WRECK_HOLD, Wreck, partCentre } from './wreck';
 
@@ -123,7 +124,7 @@ const GAIT: Record<string, { duty: number; lift: number; half: number }> = {
   doll: { duty: 0.38, lift: 0.15, half: 0.075 },
   ox: { duty: 0.52, lift: 0.17, half: 0.3 },
 };
-const SHADOW_K: Record<string, number> = { skitter: 3.0, ox: 1.8, matriarch: 1.3, gnat: 1.5 };
+const SHADOW_K: Record<string, number> = { skitter: 3.0, ox: 1.8, matriarch: 1.3, gnat: 1.5, tick: 2.6, ram: 2.0, auger: 2.3, brood: 1.7 };
 
 function walkK(f: Foe) {
   const v = f.def.speed || 1;
@@ -363,7 +364,7 @@ export class TopDown {
       }
       this.posed(r, f, t);
       const rad = f.radius * (SHADOW_K[f.kind] ?? 2.45);
-      r.shadows.add(f.x, f.z, rad * f.scale, f.def.fly ? 0.45 : f.kind === 'matriarch' ? 0.6 : 0.72);
+      r.shadows.add(f.x, f.z, rad * f.scale, (f.def.fly ? 0.45 : f.kind === 'matriarch' ? 0.6 : 0.72) * (1 - f.under));
       return true;
     }
     const fr = this.frames['td_' + f.kind];
@@ -393,7 +394,7 @@ export class TopDown {
     else if (f.kind === 'spindle') this.poseSpindle(a, f, t);
     else if (f.kind === 'ox') this.poseOx(a, f, t);
     else if (f.kind === 'matriarch') this.poseMatriarch(a, f, t);
-    else poseMore(a, f, t);
+    else if (!poseMore(a, f, t)) poseExtra(a, f, t);
     a.group.updateMatrixWorld(true);
     if (f.kind === 'matriarch') {
       const pods = (f.pods ??= []);
@@ -830,7 +831,8 @@ export class TopDown {
     const p = g.player;
     const ax = this.aimX - p.x;
     const az = this.aimZ - p.z;
-    let lx = Math.max(-3, Math.min(3, ax * 0.3));
+    const wide = Math.min(1, aspect / 1.6);
+    let lx = Math.max(-3 * wide, Math.min(3 * wide, ax * 0.3 * wide));
     let lz = az < 0 ? Math.max(-1.5, az * 0.15) : Math.min(3.2, az * 0.35);
     if (!p.alive) lx = lz = 0;
     const tx = this.hold ? this.hold.x : p.x + lx;

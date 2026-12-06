@@ -6,7 +6,7 @@ import { LANE, type BulletSpec } from './bullets';
 import type { Fx } from './fx';
 import type { FlowField } from './nav';
 
-export type FoeState = 'spawn' | 'idle' | 'chase' | 'attack' | 'hit' | 'dead' | 'blink';
+export type FoeState = 'spawn' | 'idle' | 'chase' | 'attack' | 'hit' | 'dead' | 'blink' | 'dig';
 
 export interface FoeWorld {
   level: Level;
@@ -25,7 +25,10 @@ export interface FoeWorld {
   bullet(x: number, y: number, z: number, a: number, spec: BulletSpec): void;
   hurtPlayer(dmg: number, fromX: number, fromZ: number): void;
   sfx(name: string, x: number, z: number, vol?: number): void;
-  spawnFoe(kind: EnemyKind, x: number, z: number, room: number): Foe | null;
+  spawnFoe(kind: EnemyKind, x: number, z: number, room: number, mother?: Foe): Foe | null;
+  detonate(f: Foe): void;
+  crash(x: number, z: number, a: number): void;
+  burst(x: number, z: number, dmg: number): void;
   bossBeam(on: boolean, x: number, y: number, z: number, angle: number, len: number, warn: boolean): void;
   later(t: number, fn: () => void): void;
   warn(x: number, z: number, r: number, life: number, kind: 'strike' | 'fire'): void;
@@ -37,7 +40,7 @@ export interface FoeWorld {
 const EYE = 1.6;
 const tmp = { x: 0, z: 0 };
 const TAU = Math.PI * 2;
-export const STRIDE: Partial<Record<EnemyKind, number>> = { warden: 2.1, doll: 2.6, skitter: 2.4, ox: 2.35, bulwark: 1.9, mortar: 1.6, lancer: 2.8 };
+export const STRIDE: Partial<Record<EnemyKind, number>> = { warden: 2.1, doll: 2.6, skitter: 2.4, ox: 2.35, bulwark: 1.9, mortar: 1.6, lancer: 2.8, tick: 0.9, auger: 1.4 };
 
 export const tierOf = (depth: number) => (depth <= 3 ? 0 : depth <= 6 ? 1 : 2);
 
@@ -116,6 +119,14 @@ export class Foe {
   spinT = 0;
   pose = 0;
   pose2 = 0;
+  under = 0;
+  mother: Foe | null = null;
+  made = 0;
+  digT = 2;
+  tx = 0;
+  tz = 0;
+  lx = 0;
+  lz = 0;
 
   constructor(
     readonly kind: EnemyKind,
@@ -150,6 +161,10 @@ export class Foe {
 
   get radius() {
     return this.def.radius * this.scale;
+  }
+
+  get hidden() {
+    return this.state === 'spawn' || this.under > 0.5;
   }
 
   wake(w: FoeWorld, quiet = false) {
@@ -193,7 +208,7 @@ export class Foe {
       const push = Math.min(1.6, dmg / (this.def.hp * 0.5)) * (this.kind === 'ox' ? 0.2 : 1);
       this.kbx += kx * push * 3;
       this.kbz += kz * push * 3;
-      if (this.painCd <= 0 && this.state !== 'attack' && this.state !== 'blink' && Math.random() < this.def.pain * Math.min(1, dmg / 12)) {
+      if (this.painCd <= 0 && this.state !== 'attack' && this.state !== 'blink' && this.state !== 'dig' && Math.random() < this.def.pain * Math.min(1, dmg / 12)) {
         this.setState('hit');
         this.painCd = 0.8;
       }
@@ -257,6 +272,8 @@ export class Foe {
     const dx = w.px - this.x;
     const dz = w.pz - this.z;
     const dist = Math.hypot(dx, dz);
+    this.lx = w.px;
+    this.lz = w.pz;
     this.losT -= dt;
     if (this.losT <= 0) {
       this.losT = 0.2 + Math.random() * 0.1;
@@ -301,8 +318,11 @@ export class Foe {
       case 'blink':
         this.blink(w, dx, dz, dist);
         break;
+      case 'dig':
+        this.dig(w, dt, dist);
+        break;
     }
-    this.keepOff(w);
+    if (this.under === 0 && !(this.kind === 'ram' && this.state === 'attack' && this.fired === 1)) this.keepOff(w);
     this.bob(w, dt);
   }
 
@@ -368,7 +388,7 @@ export class Foe {
       ax = az = 0;
     }
     for (const o of w.foes) {
-      if (o === this || o.state === 'dead' || o.state === 'spawn') continue;
+      if (o === this || o.state === 'dead' || o.hidden) continue;
       const ox = this.x - o.x;
       const oz = this.z - o.z;
       const rr = this.radius + o.radius + 0.25;
@@ -419,6 +439,62 @@ export class Foe {
       if (this.cd <= 0 && this.sees && w.inView(this.x, this.z) && dist < 10) this.setState('attack');
       return;
     }
+    if (k === 'tick') {
+      const sp = d.speed * (this.elite ? 1.1 : 1);
+      if (this.goal(w, dist)) {
+        let gx = tmp.x;
+        let gz = tmp.z;
+        if (this.sees && dist > 3) {
+          const wv = Math.sin(w.time * 4.2 + this.homeX * 1.3) * Math.min(1.4, dist * 0.18);
+          gx += (-dz / dist) * wv;
+          gz += (dx / dist) * wv;
+        }
+        this.steer(w, dt, gx, gz, sp);
+      } else this.steer(w, dt, this.x, this.z, 0);
+      if (this.cd <= 0 && this.sees && dist < d.range[1]) {
+        this.setState('attack');
+        w.sfx('tick_arm', this.x, this.z, 0.9);
+      }
+      return;
+    }
+    if (k === 'ram' || k === 'auger' || k === 'brood') {
+      const sp = d.speed * (this.elite ? 1.1 : 1);
+      const shown = w.inView(this.x, this.z);
+      const near = d.range[0] * w.reach;
+      const far = d.range[1] * w.reach;
+      this.strafeT -= dt;
+      if (this.strafeT <= 0) {
+        this.strafeT = 1.4 + Math.random() * 1.6;
+        if (Math.random() < 0.6) this.strafe = -this.strafe;
+      }
+      if (this.sees && shown && dist >= near && dist <= far) {
+        const sx = (-dz / dist) * this.strafe;
+        const sz = (dx / dist) * this.strafe;
+        this.steer(w, dt, this.x + sx * 2 + dx * 0.15, this.z + sz * 2 + dz * 0.15, sp * (k === 'brood' ? 0.6 : 0.45));
+        if (k === 'ram') this.turnTo(dx, dz, dt, 5);
+      } else if (this.sees && dist < near) {
+        this.steer(w, dt, this.x - dx, this.z - dz, sp * 0.8);
+      } else if (this.goal(w, dist)) {
+        this.steer(w, dt, tmp.x, tmp.z, sp);
+      } else this.steer(w, dt, this.x, this.z, 0);
+      this.digT -= dt;
+      if (k === 'auger' && this.digT <= 0 && this.cd <= 0 && (dist > far + 3 || !this.sees || Math.random() < 0.55)) {
+        this.digT = 3;
+        this.setState('dig');
+        return;
+      }
+      if (this.cd <= 0 && this.sees && shown && dist < far + (k === 'ram' ? 2 : 4) * w.reach && (k !== 'ram' || dist > 3.2)) {
+        this.setState('attack');
+        this.vx *= 0.2;
+        this.vz *= 0.2;
+        if (k === 'ram') w.sfx('ram_rev', this.x, this.z, 0.9);
+        if (k === 'brood') {
+          this.pattern = this.canHatch(w) ? 'hatch' : 'flak';
+          if (this.pattern === 'hatch') w.sfx('brood_hatch', this.x, this.z, 0.9);
+        }
+      }
+      return;
+    }
     this.strafeT -= dt;
     if (this.strafeT <= 0) {
       this.strafeT = 1.2 + Math.random() * 1.6;
@@ -462,7 +538,7 @@ export class Foe {
   private attack(w: FoeWorld, dt: number, dx: number, dz: number, dist: number) {
     const k = this.kind;
     const depth = w.depth;
-    this.turnTo(dx, dz, dt, k === 'sentry' ? 1.8 : k === 'bulwark' ? 3.5 : k === 'lancer' ? 2.4 : 12);
+    this.turnTo(dx, dz, dt, k === 'sentry' ? 1.8 : k === 'bulwark' ? 3.5 : k === 'lancer' ? 2.4 : k === 'brood' ? 2.5 : k === 'ram' ? 0 : 12);
     const fireAt = (times: number[], fn: () => void) => {
       while (this.fired < times.length && this.t >= times[this.fired]) {
         this.fired++;
@@ -660,6 +736,107 @@ export class Foe {
         this.struck = true;
         w.hurtPlayer(12 + depth, this.x, this.z);
       }
+    } else if (k === 'tick') {
+      const fuse = 0.85 - tier * 0.1;
+      dur = fuse + 1;
+      this.steer(w, dt, w.px, w.pz, this.def.speed * 0.45);
+      const u = clamp(this.t / fuse, 0, 1);
+      this.pose = u;
+      if (Math.floor(Math.pow(u, 1.5) * 12) % 2 === 1) this.flash = Math.max(this.flash, 0.5);
+      if (this.t >= fuse) {
+        if (tier >= 1) ring(w, this.x, 0.5, this.z, 8 + tier * 4, Math.random() * TAU, { speed: 4.6, dmg: 5 + depth * 0.4, color: 2, r: 0.2 }, 1, 2);
+        w.detonate(this);
+        return;
+      }
+    } else if (k === 'ram') {
+      const wind = 0.85 - tier * 0.08;
+      const run = 1.3;
+      dur = wind + run + 0.45;
+      if (this.t < wind) {
+        this.steer(w, dt, this.x, this.z, 0);
+        if (this.t < wind - 0.25) {
+          this.turnTo(dx, dz, dt, 6);
+          this.beamA = this.face;
+        }
+        this.pose2 = clamp(this.t / 0.3, 0, 1);
+        if (Math.random() < dt * 14) w.fx.dust(this.x - Math.cos(this.face) * 0.45, this.z - Math.sin(this.face) * 0.45, 1, 0.3, 2.2, -Math.cos(this.face), -Math.sin(this.face));
+      } else if (this.fired === 0) {
+        this.fired = 1;
+        this.face = this.beamA;
+      }
+      if (this.fired === 1) {
+        const ca = Math.cos(this.beamA);
+        const sa = Math.sin(this.beamA);
+        const sp = (12 + tier * 1.2) * (this.elite ? 1.08 : 1);
+        const want = sp * dt;
+        const ox = this.x;
+        const oz = this.z;
+        this.face = this.beamA;
+        this.moveBy(w, ca * want, sa * want);
+        this.vx = ca * sp;
+        this.vz = sa * sp;
+        this.pose = Math.min(1, this.pose + dt * 6);
+        this.pose2 = 1;
+        if (Math.random() < dt * 24) w.fx.dust(this.x - ca * 0.5, this.z - sa * 0.5, 1, 0.26, 1.6, -ca, -sa);
+        if (!this.struck && Math.hypot(w.px - this.x, w.pz - this.z) < this.radius + 0.55) {
+          this.struck = true;
+          w.hurtPlayer(14 + depth * 1.2, this.x - ca, this.z - sa);
+        }
+        if ((this.x - ox) * ca + (this.z - oz) * sa < want * 0.45) {
+          w.crash(this.x + ca * this.radius, this.z + sa * this.radius, this.beamA);
+          if (tier >= 1) ring(w, this.x, 0.7, this.z, 10 + tier * 4, Math.random() * TAU, { speed: 4.2, dmg: 5 + depth * 0.4, color: 2, r: 0.2 }, 1, 3);
+          this.vx = this.vz = 0;
+          this.kbx -= ca * 3;
+          this.kbz -= sa * 3;
+          this.stun(1.5 - tier * 0.2);
+          this.cd = 1.4 + Math.random();
+          return;
+        }
+        if (this.t >= wind + run) this.fired = 2;
+      } else if (this.fired === 2) {
+        this.steer(w, dt, this.x, this.z, 0);
+        this.pose = Math.max(0, this.pose - dt * 3);
+        this.pose2 = Math.max(0, this.pose2 - dt * 3);
+      }
+    } else if (k === 'auger') {
+      const times = tier === 0 ? [0.45, 0.8] : tier === 1 ? [0.45, 0.75, 1.05] : [0.4, 0.65, 0.9, 1.15];
+      dur = times[times.length - 1] + 0.4;
+      this.steer(w, dt, this.x, this.z, 0);
+      this.pose = clamp(this.t / 0.3, 0, 1) * clamp((dur - this.t) / 0.3, 0, 1);
+      fireAt(times, () => {
+        const n = 5 + tier;
+        const speed = 7.5 + tier;
+        fan(w, mx, 0.75, mz, aim(speed, lead, 0.05), n, 0.16 * (n - 1), { speed, dmg: 4 + depth * 0.4, color: 2, r: 0.16 });
+        w.sfx('warden_shot', this.x, this.z, 0.6);
+        w.fx.flash(mx, 0.8, mz, 1.6, 0.7, 0.3, 4, 0.06);
+      });
+    } else if (k === 'brood') {
+      this.steer(w, dt, this.x, this.z, 0);
+      if (this.pattern === 'hatch') {
+        const times = tier === 0 ? [0.55, 0.85] : [0.55, 0.8, 1.05];
+        dur = times[times.length - 1] + 0.65;
+        this.pose = clamp(this.t / 0.45, 0, 1) * clamp((dur - this.t) / 0.4, 0, 1);
+        fireAt(times, () => {
+          if (!this.canHatch(w)) return;
+          const a = this.face + Math.PI + (Math.random() - 0.5) * 1.2;
+          let hx = this.x + Math.cos(a) * 0.5;
+          let hz = this.z + Math.sin(a) * 0.5;
+          if (!w.level.free(hx, hz, 0.3)) {
+            hx = this.x;
+            hz = this.z;
+          }
+          if (w.spawnFoe('gnat', hx, hz, this.room, this)) this.made++;
+        });
+      } else {
+        const times = tier === 0 ? [0.5] : [0.5, 0.85];
+        dur = times[times.length - 1] + 0.55;
+        this.pose = 0.35 * clamp(this.t / 0.3, 0, 1) * clamp((dur - this.t) / 0.3, 0, 1);
+        fireAt(times, () => {
+          ring(w, this.x, 1.3, this.z, 14 + tier * 4, Math.random() * TAU, { speed: 4.4 + tier * 0.5, dmg: 4 + depth * 0.4, color: 1, r: 0.19 }, 2, 3, 0.6);
+          w.sfx('ox_shot', this.x, this.z, 0.7);
+          w.fx.flash(this.x, 1.4, this.z, 1.6, 1.0, 0.4, 5, 0.08);
+        });
+      }
     }
     if (this.t >= dur) {
       this.setState('chase');
@@ -716,6 +893,79 @@ export class Foe {
         this.cd = 0;
       } else this.setState('chase');
     }
+  }
+
+  private canHatch(w: FoeWorld) {
+    let kids = 0;
+    for (const o of w.foes) if (o.mother === this && o.alive) kids++;
+    const tier = tierOf(w.depth);
+    return kids < 3 + tier + (this.elite ? 1 : 0) && this.made < 8 + tier * 3;
+  }
+
+  private dig(w: FoeWorld, dt: number, dist: number) {
+    const tier = tierOf(w.depth);
+    if (this.fired === 0) {
+      if (this.t <= dt) w.sfx('auger_dig', this.x, this.z, 0.85);
+      this.steer(w, dt, this.x, this.z, 0);
+      this.under = clamp(this.t / 0.55, 0, 1);
+      if (Math.random() < dt * 30) w.fx.dust(this.x + Math.cos(this.face) * 0.5, this.z + Math.sin(this.face) * 0.5, 2, 0.32, 1.4);
+      if (this.t >= 0.55) {
+        this.fired = 1;
+        this.t = 0;
+        this.spinT = 0.9;
+        this.beamA = Math.random() * TAU;
+      }
+    } else if (this.fired === 1) {
+      this.under = 1;
+      const home = this.t < 1.0 + tier * 0.25;
+      if (home) {
+        const r0 = (tier >= 2 ? 0.4 : tier === 1 ? 0.8 : 1.2) * Math.min(1, dist / 4);
+        this.tx = w.px + w.pvx * 0.35 + Math.cos(this.beamA) * r0;
+        this.tz = w.pz + w.pvz * 0.35 + Math.sin(this.beamA) * r0;
+      }
+      const ex = this.tx - this.x;
+      const ez = this.tz - this.z;
+      const el = Math.hypot(ex, ez);
+      const sp = (6.5 + tier * 0.8) * (this.elite ? 1.1 : 1);
+      if (el > 0.05) {
+        const step = Math.min(el, sp * dt);
+        w.level.move(this.x, this.z, (ex / el) * step, (ez / el) * step, this.radius * 0.9, tmp, false);
+        this.x = tmp.x;
+        this.z = tmp.z;
+        this.face = Math.atan2(ez, ex);
+        this.vx = (ex / el) * sp;
+        this.vz = (ez / el) * sp;
+      }
+      if (Math.random() < dt * 22) w.fx.dust(this.x, this.z, 1, 0.3, 0.9);
+      this.spinT -= dt;
+      if (this.spinT <= 0) {
+        this.spinT = 0.9;
+        w.sfx('auger_dig', this.x, this.z, 0.45);
+      }
+      if ((!home && el < 0.3) || this.t > 2.6) {
+        this.fired = 2;
+        this.t = 0;
+        this.vx = this.vz = 0;
+        w.warn(this.x, this.z, 1.5, 0.75, 'fire');
+      }
+    } else if (this.fired === 2) {
+      this.under = 1;
+      if (Math.random() < dt * 16) w.fx.dust(this.x + (Math.random() - 0.5) * 1.2, this.z + (Math.random() - 0.5) * 1.2, 1, 0.22, 1.2);
+      if (this.t >= 0.75) {
+        this.fired = 3;
+        this.t = 0;
+        w.burst(this.x, this.z, 12 + w.depth);
+        ring(w, this.x, 0.6, this.z, 8 + tier * 4, Math.random() * TAU, { speed: 4.4 + tier * 0.4, dmg: 5 + w.depth * 0.4, color: 2, r: 0.2 }, 1, 2, 0.4);
+        this.face = Math.atan2(w.pz - this.z, w.px - this.x);
+      }
+    } else {
+      this.under = Math.max(0, 1 - this.t / 0.22);
+      if (this.t >= 0.22) {
+        this.under = 0;
+        this.setState('attack');
+      }
+    }
+    this.alpha = this.under >= 0.98 ? 0 : 1;
   }
 
   private boss(w: FoeWorld, dt: number, dx: number, dz: number, dist: number) {

@@ -105,6 +105,10 @@ const DEATH: Record<EnemyKind, [number, number, number]> = {
   mortar: [1.55, 55, 2.5],
   ox: [2.1, 70, 3.5],
   matriarch: [3, 0, 0],
+  tick: [2.2, 70, 1.5],
+  ram: [1.3, 40, 0],
+  auger: [1.2, 35, 0],
+  brood: [1.9, 60, 2.5],
 };
 
 export type RoomEvent = '' | 'storm' | 'swarm' | 'champion' | 'blitz';
@@ -338,7 +342,7 @@ export class Game implements FoeWorld {
     const p = this.player;
     const ey = this.eyeY();
     for (const f of this.foes) {
-      if (!f.alive || f.state === 'spawn' || f.alpha < 0.6) continue;
+      if (!f.alive || f.hidden || f.alpha < 0.6) continue;
       const line = f.kind === 'matriarch' ? (this.depth >= FLOORS ? 'foe_matriarch_final' : 'foe_matriarch') : 'foe_' + f.kind;
       const t = this.asked.get(line);
       if (t !== undefined && this.time - t < 20) continue;
@@ -356,15 +360,48 @@ export class Game implements FoeWorld {
     }
   }
 
-  spawnFoe(kind: EnemyKind, x: number, z: number, room: number): Foe | null {
+  spawnFoe(kind: EnemyKind, x: number, z: number, room: number, mother?: Foe): Foe | null {
     if (this.foes.filter((f) => f.alive).length > 40) return null;
     const f = new Foe(kind, x, z, room, false, this.depth);
     f.state = 'spawn';
     f.t = 0;
     this.foes.push(f);
+    if (mother) {
+      f.mother = mother;
+      f.t = 0.25;
+      f.face = mother.face + Math.PI;
+      this.fx.sparks(x, 1.5, z, 0, 1, 0, 6, 3);
+      return f;
+    }
     this.fx.glitch(x, z, FOES[kind].cy * 2 + 0.2);
     this.sfx('teleport', x, z, 0.8);
     return f;
+  }
+
+  detonate(f: Foe) {
+    const strong = f.elite || f.champion;
+    this.blast(f.x, 0.45, f.z, { r: strong ? 2.8 : 2.3, dmg: strong ? 90 : 70, rin: 10 + this.depth * 1.1, burn: 1.5, burnFoes: true, by: f, props: 120, shake: 0.012, sound: 'explode_big' });
+    f.die(this);
+  }
+
+  crash(x: number, z: number, a: number) {
+    const ca = Math.cos(a);
+    const sa = Math.sin(a);
+    this.fx.explode(x, 0.6, z, { r: 0.9, fire: false, shake: 0.012 });
+    this.fx.sparks(x, 0.7, z, -ca, 0.6, -sa, 16, 6);
+    this.fx.dust(x, z, 6, 0.5, 2.5, -ca, -sa);
+    this.sfx('ram_crash', x, z, 1);
+    this.breakage.blast(x, 0.6, z, 1.4, 160, 6);
+  }
+
+  burst(x: number, z: number, dmg: number) {
+    this.fx.explode(x, 0.15, z, { r: 1.1, fire: false, shake: 0.01 });
+    this.fx.dust(x, z, 10, 0.55, 3.2);
+    this.fx.scar(x, z, 1.8, CRATER, [0.5, 0.3, 0.2], 0.6, 0.5);
+    this.sfx('auger_burst', x, z, 1);
+    const p = this.player;
+    if (Math.hypot(p.x - x, p.z - z) < 1.5) this.hurtPlayer(dmg, x, z);
+    this.breakage.blast(x, 0.4, z, 1.3, 110, 5);
   }
 
   bossBeam(on: boolean, x: number, y: number, z: number, a: number, len: number, warn: boolean) {
@@ -612,7 +649,7 @@ export class Game implements FoeWorld {
     const td = !!this.td;
     const cone = td ? (assist > 0 ? 0.16 + assist * 0.14 : 0.04) : 0.05 + assist * 0.08;
     for (const f of this.foes) {
-      if (!f.alive || f.state === 'spawn' || f.alpha < 0.5) continue;
+      if (!f.alive || f.hidden || f.alpha < 0.5) continue;
       const dx = f.x - p.x;
       const dz = f.z - p.z;
       const d = Math.hypot(dx, dz);
@@ -822,7 +859,7 @@ export class Game implements FoeWorld {
       let best: Foe | null = null;
       let bd = 5.5;
       for (const o of this.foes) {
-        if (o === f || !o.alive || o.state === 'spawn') continue;
+        if (o === f || !o.alive || o.hidden) continue;
         const d = Math.hypot(o.x - f.x, o.z - f.z);
         if (d < bd) {
           bd = d;
@@ -847,7 +884,7 @@ export class Game implements FoeWorld {
     const hits = this.hits;
     hits.length = 0;
     for (const f of this.foes) {
-      if (!f.alive || f.state === 'spawn') continue;
+      if (!f.alive || f.hidden) continue;
       const r = f.radius * 1.15;
       const cx = ox - f.x;
       const cz = oz - f.z;
@@ -965,7 +1002,7 @@ export class Game implements FoeWorld {
           burn,
           burnFoes: true,
           by: f,
-          rin: f.kind === 'ox' || f.kind === 'mortar' ? 9 : 0,
+          rin: f.kind === 'ox' || f.kind === 'mortar' ? 9 : f.kind === 'tick' ? 10 : 0,
           props: dmg > 0 ? dmg * 1.6 : 22,
           shake: r >= 1.3 ? undefined : 0,
           sound: r >= 1.3 ? 'explode_big' : 'explode_small',
@@ -1053,7 +1090,7 @@ export class Game implements FoeWorld {
     if (o.sound !== '' && near) this.sfxGap(o.sound ?? (o.r >= 1.3 ? 'explode_big' : 'explode_small'), x, z, Math.min(1, 0.55 + o.r * 0.22), 0.06);
     if (o.dmg > 0) {
       for (const f of this.foes) {
-        if (!f.alive || f === o.by || f.state === 'spawn') continue;
+        if (!f.alive || f === o.by || f.hidden) continue;
         if (f.kind === 'matriarch' && !o.boss) continue;
         const dx = f.x - x;
         const dz = f.z - z;
@@ -1075,7 +1112,7 @@ export class Game implements FoeWorld {
     if (rin > 0 && Math.hypot(p.x - x, p.z - z) < 1.35) this.hurtPlayer(rin, x, z);
     if (foes > 0) {
       for (const f of this.foes) {
-        if (!f.alive || f.state === 'spawn' || (f.kind === 'matriarch' && !boss)) continue;
+        if (!f.alive || f.hidden || (f.kind === 'matriarch' && !boss)) continue;
         if (Math.hypot(f.x - x, f.z - z) > 1.4 + f.radius) continue;
         if (f.damage(this, foes, 0, 0)) this.onKill(f, true);
         else f.stun(0.9);
@@ -1124,7 +1161,7 @@ export class Game implements FoeWorld {
       let best: Foe | null = null;
       let bs = Infinity;
       for (const f of this.foes) {
-        if (!f.alive || f.state === 'spawn' || hit.has(f)) continue;
+        if (!f.alive || f.hidden || hit.has(f)) continue;
         const dx = f.x - cx;
         const dz = f.z - cz;
         const d = Math.hypot(dx, dz);
@@ -1213,7 +1250,7 @@ export class Game implements FoeWorld {
     this.fx.crawl(p.x, 0.05, p.z, 0.45, 1.7, 1.0, { get x() { return p.x; }, get z() { return p.z; }, alive: true });
     const mu = this.muzzlePoint();
     this.fx.flash(mu.x, mu.y, mu.z, 0.5, 0.9, 1.6, 5, 0.35);
-    const left = this.foes.filter((f) => f.alive && f.state !== 'spawn' && this.inView(f.x, f.z) && Math.hypot(f.x - p.x, f.z - p.z) < 26);
+    const left = this.foes.filter((f) => f.alive && !f.hidden && this.inView(f.x, f.z) && Math.hypot(f.x - p.x, f.z - p.z) < 26);
     let from: Foe | null = null;
     let cx = p.x;
     let cz = p.z;
@@ -1284,7 +1321,7 @@ export class Game implements FoeWorld {
     else if (ev === 'blitz') this.evT[room.id] = 16 + room.waves.length * 9;
     else if (ev === 'champion') {
       let best: Foe | null = null;
-      for (const f of this.foes) if (f.room === room.id && f.alive && f.kind !== 'gnat' && f.kind !== 'sentry' && (!best || f.maxHp > best.maxHp)) best = f;
+      for (const f of this.foes) if (f.room === room.id && f.alive && f.kind !== 'gnat' && f.kind !== 'sentry' && f.kind !== 'tick' && (!best || f.maxHp > best.maxHp)) best = f;
       if (best) {
         best.champion = true;
         best.maxHp *= 3.2;
@@ -1350,7 +1387,7 @@ export class Game implements FoeWorld {
       const ny = f.y + f.vy * wdt;
       const nz = f.z + f.vz * wdt;
       let boom = ny <= 0.15 || f.t > 2 || !this.level.free(nx, nz, 0.12);
-      for (const fo of this.foes) if (fo.alive && fo.state !== 'spawn' && Math.hypot(fo.x - nx, fo.z - nz) < fo.radius + 0.25 && (this.td || Math.abs(ny - fo.cy) < fo.def.half + 0.3)) boom = true;
+      for (const fo of this.foes) if (fo.alive && !fo.hidden && Math.hypot(fo.x - nx, fo.z - nz) < fo.radius + 0.25 && (this.td || Math.abs(ny - fo.cy) < fo.def.half + 0.3)) boom = true;
       if (!boom) {
         f.x = nx;
         f.y = ny;
@@ -1368,7 +1405,7 @@ export class Game implements FoeWorld {
       f.tick = 0.3;
       if (f.foes) {
         for (const o of this.foes) {
-          if (!o.alive || o.state === 'spawn' || o.def.fly) continue;
+          if (!o.alive || o.hidden || o.def.fly) continue;
           if (Math.hypot(o.x - f.x, o.z - f.z) < f.r + o.radius * 0.5 && o.damage(this, 9, 0, 0)) this.onKill(o, true);
         }
       } else if (Math.hypot(p.x - f.x, p.z - f.z) < f.r * 0.9) this.hurtPlayer(5, f.x, f.z);
@@ -1402,7 +1439,7 @@ export class Game implements FoeWorld {
       if (r1 > q.max + 1) this.quakes.splice(qi, 1);
     }
     for (const f of this.foes) {
-      if (!f.champion || !f.alive || f.state === 'spawn') continue;
+      if (!f.champion || !f.alive || f.hidden) continue;
       if (Math.random() < wdt * 2.5) this.fx.crawl(f.x, Math.max(0, f.cy - f.def.half), f.z, f.radius * 1.05, f.def.half * 2, 0.35, f);
     }
     for (const room of this.plan.rooms) {
@@ -1974,6 +2011,30 @@ export class Game implements FoeWorld {
       const k = near / len;
       r.lines.add(cam, x0, y0, z0, x0 + ca * near, LANE, z0 + sa * near, w, 1.0, 0.22, 0.18, a0, a0 + (a1 - a0) * k);
       if (near < len) r.lines.add(cam, x0 + ca * near, LANE, z0 + sa * near, x0 + ca * len, LANE, z0 + sa * len, w, 1.0, 0.22, 0.18, a0 + (a1 - a0) * k, a1);
+    }
+    for (const f of this.foes) {
+      if (f.kind !== 'ram' || f.state !== 'attack' || f.fired !== 0 || !visible(f.x, f.z, 4)) continue;
+      const wind = 0.85 - tierOf(this.depth) * 0.08;
+      const ca = Math.cos(f.beamA);
+      const sa = Math.sin(f.beamA);
+      const px = -sa;
+      const pz = ca;
+      let len = f.radius + 0.3;
+      while (len < 20 && this.level.free(f.x + ca * len, f.z + sa * len, 0.3)) len += 0.3;
+      const hw = f.radius + 0.3;
+      const locked = f.t >= wind - 0.25;
+      const a = locked ? 0.9 : 0.2 + 0.45 * clamp(f.t / wind, 0, 1);
+      const x0 = f.x + ca * f.radius;
+      const z0 = f.z + sa * f.radius;
+      const x1 = f.x + ca * len;
+      const z1 = f.z + sa * len;
+      for (const sd of [-1, 1]) r.lines.add(cam, x0 + px * hw * sd, 0.05, z0 + pz * hw * sd, x1 + px * hw * sd, 0.05, z1 + pz * hw * sd, locked ? 2 : 1.4, 1.0, 0.3, 0.12, a, a * 0.35);
+      for (let d = f.radius + 0.9 + ((f.t * 5) % 1.3); d < len - 0.3; d += 1.3) {
+        const cx = f.x + ca * d;
+        const cz = f.z + sa * d;
+        const ka = a * (1 - (0.65 * d) / len);
+        r.lines.add(cam, cx - px * hw * 0.55, 0.05, cz - pz * hw * 0.55, cx + px * hw * 0.55, 0.05, cz + pz * hw * 0.55, 1.4, 1.0, 0.3, 0.12, ka);
+      }
     }
   }
 

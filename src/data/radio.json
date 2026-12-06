@@ -63,6 +63,22 @@
       "who": "OPERATOR",
       "text": "Lancer. When you see the red line, move."
     },
+    "foe_tick": {
+      "who": "OPERATOR",
+      "text": "Ticks. Walking bombs. Drop them at range, or next to their friends."
+    },
+    "foe_ram": {
+      "who": "OPERATOR",
+      "text": "Ram. When it revs, get out of its lane. Let it hit the wall."
+    },
+    "foe_auger": {
+      "who": "OPERATOR",
+      "text": "Auger. It digs. Watch for the dust trail, and move when the floor lights up."
+    },
+    "foe_brood": {
+      "who": "OPERATOR",
+      "text": "Brood carrier. It keeps hatching gnats. Go for the carrier first."
+    },
     "dash": {
       "who": "OPERATOR",
       "text": "If you can't dodge it, roll through it. You're untouchable mid-roll."

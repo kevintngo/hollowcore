@@ -28,8 +28,6 @@ const ICONS: Record<string, string> = {
 };
 const icon = (id: string) => `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square">${ICONS[id] ?? ICONS.target}</svg>`;
 
-const PHONE = `<svg class="phone" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2"><rect x="20" y="6" width="22" height="38" rx="3" stroke-dasharray="3 3" opacity="0.45"/><rect x="8" y="30" width="40" height="22" rx="3"/><path d="M50 10a16 16 0 0 1 6 14"/><path d="M52.5 21.5l3.5 2.8 2.6-3.7"/></svg>`;
-
 interface Row {
   label: HTMLElement;
   adjust: (dir: number) => void;
@@ -53,8 +51,6 @@ export class Screens {
   private padPrev: boolean[] = [];
   private padRepeat = 0;
   private shownAt = 0;
-  private rotateEl: HTMLElement;
-  rotateDismissed = false;
   onAct: (act: string) => void = () => {};
   onSettings: (s: Settings) => void = () => {};
   onSound: (name: string) => void = () => {};
@@ -130,14 +126,6 @@ export class Screens {
         <div class="stats"></div>
         <div class="menu">${btn('NEW DESCENT', 'new')}${btn('TITLE', 'title')}</div></div>`,
     );
-    this.rotateEl = h(
-      `<div class="rotate">${PHONE}<div>TURN YOUR PHONE SIDEWAYS</div><div class="menu" style="min-width:220px">${btn('PLAY ANYWAY', 'rotate-ok')}</div></div>`,
-    );
-    document.body.appendChild(this.rotateEl);
-    this.rotateEl.querySelector('.btn')!.addEventListener('click', () => {
-      this.rotateDismissed = true;
-      this.rotate(false);
-    });
     this.buildSettings();
 
     window.addEventListener('keydown', (e) => {
@@ -192,14 +180,6 @@ export class Screens {
     const el = this.get('loading');
     (el.querySelector('.bar i') as HTMLElement).style.width = `${Math.round(p * 100)}%`;
     (el.querySelector('.what') as HTMLElement).textContent = what;
-  }
-
-  rotate(on: boolean) {
-    this.rotateEl.classList.toggle('on', on);
-  }
-
-  get rotating() {
-    return this.rotateEl.classList.contains('on');
   }
 
   implant(choices: ImplantDef[], levels: Record<string, number>, floor: number, pick: (id: string) => void) {

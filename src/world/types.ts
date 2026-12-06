@@ -11,7 +11,7 @@ export const enum C {
 
 export type RoomKind = 'start' | 'combat' | 'hall' | 'loot' | 'exit' | 'boss' | 'corridor';
 
-export type EnemyKind = 'warden' | 'skitter' | 'kite' | 'ox' | 'doll' | 'spindle' | 'matriarch' | 'sentry' | 'bulwark' | 'mortar' | 'gnat' | 'lancer';
+export type EnemyKind = 'warden' | 'skitter' | 'kite' | 'ox' | 'doll' | 'spindle' | 'matriarch' | 'sentry' | 'bulwark' | 'mortar' | 'gnat' | 'lancer' | 'tick' | 'ram' | 'auger' | 'brood';
 
 export interface Spawn {
   kind: EnemyKind;

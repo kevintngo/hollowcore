@@ -21,7 +21,7 @@ import {
 const W = 64;
 const H = 64;
 
-const COST: Record<EnemyKind, number> = { skitter: 1, kite: 1.5, warden: 2, doll: 3, spindle: 3.5, ox: 6, matriarch: 99, sentry: 2.5, bulwark: 4, mortar: 3.5, gnat: 2.5, lancer: 3 };
+const COST: Record<EnemyKind, number> = { skitter: 1, kite: 1.5, warden: 2, doll: 3, spindle: 3.5, ox: 6, matriarch: 99, sentry: 2.5, bulwark: 4, mortar: 3.5, gnat: 2.5, lancer: 3, tick: 1.5, ram: 4, auger: 3.5, brood: 6.5 };
 
 export const SIGN_LIGHT: Record<string, [number, number, number] | null> = {
   neon_ramen: [1.0, 0.5, 0.18],
@@ -985,13 +985,13 @@ function tryFloor(s: number, seed: number, depth: number): FloorPlan | null {
   const roster = (): EnemyKind[] => {
     const k: EnemyKind[] = ['skitter', 'warden'];
     if (depth >= 1) k.push('kite');
-    if (depth >= 2) k.push('doll', 'spindle', 'gnat', 'sentry');
-    if (depth >= 3) k.push('ox', 'bulwark');
-    if (depth >= 4) k.push('mortar', 'lancer');
+    if (depth >= 2) k.push('doll', 'spindle', 'gnat', 'sentry', 'tick');
+    if (depth >= 3) k.push('ox', 'bulwark', 'ram', 'auger');
+    if (depth >= 4) k.push('mortar', 'lancer', 'brood');
     return k;
   };
   const weights = (k: EnemyKind): number =>
-    ({ skitter: 1.2, warden: 1.4, kite: 0.9, doll: depth >= 4 ? 1 : 0.6, spindle: depth >= 4 ? 0.8 : 0.45, ox: depth >= 5 ? 0.6 : 0.35, matriarch: 0, sentry: 0.5, bulwark: depth >= 5 ? 0.7 : 0.5, mortar: 0.5, gnat: 0.7, lancer: 0.45 })[k];
+    ({ skitter: 1.2, warden: 1.4, kite: 0.9, doll: depth >= 4 ? 1 : 0.6, spindle: depth >= 4 ? 0.8 : 0.45, ox: depth >= 5 ? 0.6 : 0.35, matriarch: 0, sentry: 0.5, bulwark: depth >= 5 ? 0.7 : 0.5, mortar: 0.5, gnat: 0.7, lancer: 0.45, tick: depth >= 5 ? 0.45 : 0.3, ram: depth >= 5 ? 0.6 : 0.45, auger: depth >= 5 ? 0.6 : 0.4, brood: depth >= 6 ? 0.4 : 0.3 })[k];
 
   const fillWave = (budget: number, cellsPool: number[], elite: number): Spawn[] => {
     const kinds = roster();
@@ -1003,9 +1003,12 @@ function tryFloor(s: number, seed: number, depth: number): FloorPlan | null {
       if (COST[kind] > b + 0.5) continue;
       const q = cellsPool.length ? cellsPool[out.length % cellsPool.length] : -1;
       if (q < 0) break;
-      const [x, z] = center(q, 1.2);
-      out.push({ kind, x, z, elite: rng.chance(elite) });
-      b -= COST[kind];
+      const pack = kind === 'tick' ? Math.max(1, Math.min(rng.int(2, 3), Math.floor((b + 0.5) / COST.tick))) : 1;
+      for (let j = 0; j < pack; j++) {
+        const [x, z] = center(q, 1.2);
+        out.push({ kind, x, z, elite: rng.chance(elite) });
+        b -= COST[kind];
+      }
     }
     return out;
   };
@@ -1052,7 +1055,7 @@ function tryFloor(s: number, seed: number, depth: number): FloorPlan | null {
     const q = c.cells[Math.floor(c.cells.length / 2)];
     if (cell[q] !== C.Open) continue;
     const [x, z] = center(q, 0.2);
-    c.waves.push([{ kind: rng.pick(['skitter', 'warden', 'kite'] as EnemyKind[]), x, z }]);
+    c.waves.push([{ kind: rng.pick((depth >= 3 ? ['skitter', 'warden', 'kite', 'tick'] : ['skitter', 'warden', 'kite']) as EnemyKind[]), x, z }]);
   }
   const putGun = (home: Room | undefined, kind: PickupKind, nearX?: number, nearZ?: number) => {
     if (!home) return;

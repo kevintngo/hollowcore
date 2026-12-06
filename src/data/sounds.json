@@ -69,7 +69,13 @@
     "break_soft": { "n": 1, "gain": 0.504 },
     "od_ready": { "n": 1, "gain": 0.274 },
     "overdrive": { "n": 1, "gain": 0.998 },
-    "pick_power": { "n": 2, "gain": 0.345 }
+    "pick_power": { "n": 2, "gain": 0.345 },
+    "tick_arm": { "n": 1, "gain": 0.275 },
+    "ram_rev": { "n": 2, "gain": 0.39 },
+    "ram_crash": { "n": 1, "gain": 1.0 },
+    "auger_dig": { "n": 2, "gain": 0.313 },
+    "auger_burst": { "n": 2, "gain": 0.681 },
+    "brood_hatch": { "n": 1, "gain": 0.35 }
   },
   "music": {
     "title": { "gain": 0.592 },

@@ -69,6 +69,7 @@ export class Hud {
           <div class="reloading"></div>
           <div class="chips"></div>
         </div>
+        <div class="dock"></div>
         <div class="radio panel"><span class="who">OPERATOR</span><span class="line"></span></div>
         <div class="cross"><i></i><i></i><i></i><i></i></div>
         <div class="hitmark"><i></i><i></i><i></i><i></i></div>
@@ -103,6 +104,7 @@ export class Hud {
       res: q('.arms .res'),
       reloading: q('.arms .reloading'),
       chips: q('.chips'),
+      dock: q('.dock'),
       radio: q('.radio'),
       radioWho: q('.radio .who'),
       radioLine: q('.radio .line'),
@@ -160,6 +162,11 @@ export class Hud {
 
   show(on: boolean) {
     this.root.classList.toggle('on', on);
+  }
+
+  setUpright(on: boolean) {
+    const home = on ? this.el.dock : this.el.arms;
+    if (this.el.chips.parentElement !== home) home.appendChild(this.el.chips);
   }
 
   radio(who: string, text: string, dur: number) {

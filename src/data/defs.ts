@@ -73,6 +73,10 @@ export const DEBRIS: Record<EnemyKind, string[]> = {
   mortar: ['#a8946a', '#7b6b4c', '#4a5236'],
   gnat: ['#f2c11b', '#19191d', '#c4c9d1'],
   lancer: ['#4d3c5a', '#e4e0d5', '#6f5c7e', '#ec741c'],
+  tick: ['#2b2c32', '#f2c11b', '#19191d', '#ff2e2e'],
+  ram: ['#9e3a2c', '#2b2c32', '#e4e0d5', '#f2c11b'],
+  auger: ['#3d5154', '#567174', '#b4692e', '#2b2c32'],
+  brood: ['#34363c', '#c99331', '#19191d', '#ffb54d'],
 };
 
 export const FOES: Record<EnemyKind, FoeDef> = {
@@ -88,6 +92,10 @@ export const FOES: Record<EnemyKind, FoeDef> = {
   mortar: { hp: 120, speed: 1.6, radius: 0.7, pain: 0.25, cooldown: [2.6, 3.4], range: [7, 18], cy: 0.7, half: 0.62, sight: 28, alert: 'ox_step', die: 'boom', score: 200 },
   gnat: { hp: 9, speed: 5.2, radius: 0.24, pain: 0.8, cooldown: [1.2, 2.0], range: [2, 8], cy: 0, half: 0.2, fly: 1.5, deadY: 0.1, sight: 24, alert: 'skitter_chitter', die: 'drone_die', score: 25 },
   lancer: { hp: 75, speed: 2.5, radius: 0.4, pain: 0.45, cooldown: [2.8, 3.8], range: [9, 22], cy: 1.25, half: 1.05, sight: 32, alert: 'warden_alert', die: 'robot_die', score: 180 },
+  tick: { hp: 30, speed: 4.4, radius: 0.38, pain: 0.2, cooldown: [0.5, 0.9], range: [0, 2.4], cy: 0.42, half: 0.4, sight: 22, alert: 'skitter_chitter', die: 'drone_die', score: 70 },
+  ram: { hp: 170, speed: 2.6, radius: 0.6, pain: 0.12, cooldown: [2.0, 3.0], range: [3, 15], cy: 0.85, half: 0.85, sight: 28, alert: 'ram_rev', die: 'robot_die', score: 240 },
+  auger: { hp: 120, speed: 2.2, radius: 0.5, pain: 0.3, cooldown: [1.2, 2.0], range: [0, 15], cy: 0.6, half: 0.6, sight: 26, alert: 'auger_dig', die: 'robot_die', score: 220 },
+  brood: { hp: 360, speed: 1.4, radius: 0.9, pain: 0.08, cooldown: [3.2, 4.2], range: [6, 16], cy: 0.9, half: 0.9, sight: 26, alert: 'warden_alert', die: 'boom', score: 380 },
 };
 
 export interface ImplantDef {

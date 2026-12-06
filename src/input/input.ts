@@ -39,6 +39,8 @@ interface Stick {
   oy: number;
   x: number;
   y: number;
+  lx: number;
+  ly: number;
 }
 
 export class Input {
@@ -58,6 +60,8 @@ export class Input {
   private tdy = 0;
   private padPrev: boolean[] = [];
   readonly touchLayer: HTMLDivElement;
+  readonly deck: HTMLDivElement;
+  upright = false;
   private stickBase: HTMLDivElement;
   private stickKnob: HTMLDivElement;
   private fireBtn: HTMLDivElement;
@@ -125,6 +129,11 @@ export class Input {
       if (!this.topdown && document.pointerLockElement !== canvas && this.enabled && this.device === 'mouse') this.onPause();
     });
 
+    const deck = document.createElement('div');
+    deck.className = 'deck';
+    deck.innerHTML = '<div class="well wmove"><i></i><span>MOVE</span></div><div class="well waim"><i></i><span>AIM</span></div>';
+    document.body.appendChild(deck);
+    this.deck = deck;
     const layer = document.createElement('div');
     layer.className = 'touch-layer';
     const base = document.createElement('div');
@@ -181,15 +190,34 @@ export class Input {
     this.enabled = on;
     this.touchLayer.classList.toggle('on', on && this.device === 'touch');
     if (!on) {
-      this.stick = null;
-      this.looks.clear();
-      this.fireId = -1;
+      this.release();
       this.mouseFire = false;
-      this.fireBtn.classList.remove('down');
-      this.stickBase.classList.remove('on');
-      this.aimStick = null;
-      this.aimBase.classList.remove('on');
     }
+  }
+
+  setUpright(on: boolean) {
+    if (on === this.upright) return;
+    this.upright = on;
+    this.release();
+  }
+
+  private release() {
+    this.stick = null;
+    this.looks.clear();
+    this.fireId = -1;
+    this.fireBtn.classList.remove('down');
+    this.stickBase.classList.remove('on');
+    this.aimStick = null;
+    this.aimBase.classList.remove('on');
+    this.deck.classList.remove('move', 'aim');
+  }
+
+  private grab(e: PointerEvent, base: HTMLDivElement, knob: HTMLDivElement): Stick {
+    const r = this.touchLayer.getBoundingClientRect();
+    base.style.transform = `translate(${e.clientX - r.left}px, ${e.clientY - r.top}px)`;
+    knob.style.transform = 'translate(0px, 0px)';
+    base.classList.add('on');
+    return { id: e.pointerId, ox: e.clientX, oy: e.clientY, x: e.clientX, y: e.clientY, lx: r.left, ly: r.top };
   }
 
   private tDown(e: PointerEvent) {
@@ -223,17 +251,13 @@ export class Input {
       return;
     }
     const w = window.innerWidth;
-    if (e.clientX < w * 0.42 && !this.stick) {
-      this.stick = { id: e.pointerId, ox: e.clientX, oy: e.clientY, x: e.clientX, y: e.clientY };
-      this.stickBase.style.transform = `translate(${e.clientX}px, ${e.clientY}px)`;
-      this.stickKnob.style.transform = 'translate(0px, 0px)';
-      this.stickBase.classList.add('on');
+    if (e.clientX < w * (this.upright ? 0.5 : 0.42) && !this.stick) {
+      this.stick = this.grab(e, this.stickBase, this.stickKnob);
+      this.deck.classList.add('move');
     } else if (this.topdown) {
       if (!this.aimStick) {
-        this.aimStick = { id: e.pointerId, ox: e.clientX, oy: e.clientY, x: e.clientX, y: e.clientY };
-        this.aimBase.style.transform = `translate(${e.clientX}px, ${e.clientY}px)`;
-        this.aimKnob.style.transform = 'translate(0px, 0px)';
-        this.aimBase.classList.add('on');
+        this.aimStick = this.grab(e, this.aimBase, this.aimKnob);
+        this.deck.classList.add('aim');
       }
     } else {
       this.looks.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -251,7 +275,7 @@ export class Input {
         const k = (l - R * 1.6) / l;
         this.stick.ox += dx * k;
         this.stick.oy += dy * k;
-        this.stickBase.style.transform = `translate(${this.stick.ox}px, ${this.stick.oy}px)`;
+        this.stickBase.style.transform = `translate(${this.stick.ox - this.stick.lx}px, ${this.stick.oy - this.stick.ly}px)`;
         dx = e.clientX - this.stick.ox;
         dy = e.clientY - this.stick.oy;
       }
@@ -272,7 +296,7 @@ export class Input {
         const k = (l - R * 1.6) / l;
         st.ox += dx * k;
         st.oy += dy * k;
-        this.aimBase.style.transform = `translate(${st.ox}px, ${st.oy}px)`;
+        this.aimBase.style.transform = `translate(${st.ox - st.lx}px, ${st.oy - st.ly}px)`;
         dx = e.clientX - st.ox;
         dy = e.clientY - st.oy;
       }
@@ -302,10 +326,12 @@ export class Input {
     if (this.stick && e.pointerId === this.stick.id) {
       this.stick = null;
       this.stickBase.classList.remove('on');
+      this.deck.classList.remove('move');
     }
     if (this.aimStick && e.pointerId === this.aimStick.id) {
       this.aimStick = null;
       this.aimBase.classList.remove('on');
+      this.deck.classList.remove('aim');
     }
     if (e.pointerId === this.fireId) {
       this.fireId = -1;
